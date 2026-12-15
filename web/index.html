@@ -44,6 +44,7 @@
  <label class="choice-label">修正对象 <select id="edit-target" disabled></select></label>
  <div class="edit-stage"><canvas id="edit-canvas" aria-label="在图中涂出需要补入或擦除的位置" hidden></canvas></div>
  <div id="edit-controls" hidden>
+ <button type="button" id="apply-helmet" hidden>补标头盔（示例人工轮廓）</button>
  <div id="brush-controls">
  <label>画笔 <select id="brush-kind"><option value="1">补入此类</option><option value="2">擦除此类</option></select></label>
  <label>笔宽 <input id="brush-width" type="range" min="2" max="40" value="12"></label>
@@ -55,7 +56,7 @@
  <button id="export-edit">下载修正结果 PNG</button></div>
  <p id="edit-status" aria-live="polite"></p>
  </section>
- <div class="viewer-foot"><span id="hint">拖动分界线对照原图</span><a id="view-original" target="_blank" rel="noopener">单独看原图 ↗</a><a id="download" download>下载结果图 ↓</a></div>
+ <div class="viewer-foot"><span id="hint">拖动分界线对照原图</span><button type="button" id="full-result" class="restore">看完整结果</button><a id="view-original" target="_blank" rel="noopener">单独看原图 ↗</a><a id="download" download>下载结果图 ↓</a></div>
  </section>
  <section class="report panel" aria-labelledby="report-title"><div class="report-top"><span class="eyebrow">模型输出</span><h2 id="report-title">解析结果</h2></div><div id="review-note" hidden aria-live="polite"></div><div class="metrics"><div><span>检测目标</span><strong id="box-count">—</strong></div><div><span>服饰占图</span><strong id="coverage">—</strong></div></div>
  <h3>服饰类别 <small>占服饰像素</small></h3><div id="classes"></div><h3 class="detect">检测明细 <small>阈值 <span id="threshold">0.70</span></small></h3><div id="objects" class="objects"></div><p id="dims" class="dimensions"></p></section>

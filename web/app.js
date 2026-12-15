@@ -5,8 +5,16 @@ const labels = {
   "Upper-clothes":["上衣","#16c4a3"],"Skirt":["半身裙","#f5a623"],
   "Pants":["裤装","#567dfb"],"Dress":["连衣裙","#ff5686"],
   "Belt":["腰带","#59329a"],"Left-shoe":["左鞋","#fa9288"],
-  "Right-shoe":["右鞋","#81d53c"],"Bag":["包","#35c9f3"],"Scarf":["围巾","#af62ec"]
+  "Right-shoe":["右鞋","#81d53c"],"Bag":["包","#35c9f3"],"Scarf":["围巾","#af62ec"],
+  "Helmet":["头盔","#ffbd36"]
 };
+const manualHelmetId=254;
+// Hand-traced visible boundary in the bundled 512 × 512 flight photograph.
+const flightHelmetOutline="M 278 512 C 273 485 273 465 277 443 C 282 413 295 388 314 372 C 324 358 344 349 362 347 C 381 340 399 342 415 345 C 451 352 477 374 488 404 C 494 421 496 439 497 454 L 501 455 L 502 460 L 499 463 Q 508 463 509 479 L 512 486 L 512 503 L 508 512 Z";
+function hasFlightOutline(item) {
+  return (item.id==="flight" || item.fingerprint==="79b9d861d077d4333ae27f632155f33a22f2f22c465b5365a99b95678f062a3c") &&
+    item.metrics.working_size.join("x")==="512x512";
+}
 const objectNames = {person:"人物",handbag:"手袋",umbrella:"雨伞",backpack:"背包",tie:"领带",suitcase:"行李箱"};
 const captions = {runway:"多人走秀 · 遮挡", uniform:"单人肖像 · 制服",flight:"颈环误报 · 复核示例",scarf:"真实围巾 · 复核示例"};
 let current;
@@ -34,6 +42,7 @@ async function updateMode() {
   document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===mode)));
   const inspecting=mode==="inspect";
   const editing=mode==="edit";
+  $("full-result").hidden=triple||inspecting||editing;
   $("stage").hidden=inspecting || editing;
   $("edit-panel").hidden=!editing;
   $("inspect-panel").hidden=!inspecting;
@@ -84,6 +93,7 @@ function element(tag, text, cls) {
 }
 async function select(item) {
   current=item;
+  item.metrics.id2label[manualHelmetId]="Helmet";
   result=null;
   viewVersion++;
   const version=++selectionVersion;
@@ -106,7 +116,7 @@ async function select(item) {
     btn.querySelector(".tick").textContent=active?"✓":"";
   });
   $("reveal").value=50;
-  $("frame").style.setProperty("--split",$("reveal").value+"%");
+  updateSplit();
   updateMode();
 }
 function setResult(item,value) {
@@ -147,7 +157,7 @@ function renderReport(corrected) {
   $("box-count").textContent=m.boxes.length;
   $("coverage").textContent=(100*total/m.total_pixels).toFixed(2)+"%";
   $("threshold").textContent=m.threshold.toFixed(2);
-  $("dims").textContent="工作图 "+m.working_size.join(" × ")+" px";
+  $("dims").textContent="整图分析 "+m.working_size.join(" × ")+" px。黄色框标出检测目标的位置。";
   const list=$("classes");list.replaceChildren();
   const entries=Object.entries(countsByClass).sort((a,b)=>b[1]-a[1]);
   for (const [key,count] of entries) {
@@ -181,7 +191,19 @@ async function startup() {
   }
   select(samples.find(s=>"#"+s.id===location.hash)||samples.find(s=>s.id==="scarf")||samples[0]);
 }
-$("reveal").addEventListener("input",event=>$("frame").style.setProperty("--split",event.target.value+"%"));
+function updateSplit() {
+  const split=Number($("reveal").value);
+  $("frame").style.setProperty("--split",split+"%");
+  document.querySelector(".tag.left").hidden=split===0;
+  $("side-tag").hidden=split===100;
+  document.querySelector("#frame .divider").hidden=split===0 || split===100;
+  $("full-result").textContent=split===0?"返回原图对照":"看完整结果";
+}
+$("reveal").addEventListener("input",updateSplit);
+$("full-result").onclick=()=>{
+  $("reveal").value=Number($("reveal").value)===0?50:0;
+  updateSplit();
+};
 document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{
   mode=b.dataset.mode;
   const url=new URL(location.href);
@@ -373,7 +395,7 @@ function editorOptions(preferred) {
   const menu=$("edit-target"), old=preferred||menu.value;
   menu.replaceChildren();
   for(const [id,name] of Object.entries(editor.item.metrics.id2label)) {
-    if(labels[name]) menu.add(new Option(labels[name][0]+" · 像素","mask-"+id));
+    if(labels[name]) menu.add(new Option(labels[name][0]+(Number(id)===manualHelmetId?" · 人工标注":" · 像素"),"mask-"+id));
   }
   for(const box of editor.value.boxes)
     menu.add(new Option((objectNames[box.class]||box.class)+" · 框 "+(box.index+1),"box-"+box.index));
@@ -386,6 +408,7 @@ function configureEditTarget() {
   const {type,index}=editorTarget(), brush=type==="mask";
   $("brush-controls").hidden=!brush;
   $("remove-box").hidden=brush;
+  $("apply-helmet").hidden=!hasFlightOutline(editor.item);
   const menu=$("replace-class");
   menu.replaceChildren(new Option("移除服饰标记","0"));
   for(const [id,name] of Object.entries(editor.item.metrics.id2label))
@@ -634,6 +657,22 @@ function applyBrush(expand) {
   commitPixels(ids,expand?"已根据笔迹和附近颜色重新分割，改变":"已按手涂改变");
 }
 $("grow").onclick=()=>applyBrush(true);
+$("apply-helmet").onclick=()=>{
+  if(editor.dirty) {
+    $("edit-status").textContent="请先应用或清除当前笔迹，再补标头盔。";
+    return;
+  }
+  const mask=document.createElement("canvas");
+  mask.width=editCanvas.width;mask.height=editCanvas.height;
+  const ctx=mask.getContext("2d");
+  ctx.fill(new Path2D(flightHelmetOutline));
+  const alpha=ctx.getImageData(0,0,mask.width,mask.height).data;
+  const ids=editor.value.ids.slice();
+  for(let i=0;i<ids.length;i++) if(alpha[i*4+3]>=128) ids[i]=manualHelmetId;
+  $("edit-target").value="mask-"+manualHelmetId;
+  configureEditTarget();
+  commitPixels(ids,"已按人工轮廓补标头盔，改变");
+};
 $("paint").onclick=()=>applyBrush(false);
 $("replace-mask").onclick=()=>{
   const from=editorTarget().index,to=Number($("replace-class").value);
