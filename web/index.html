@@ -22,7 +22,7 @@
  </div></div><p id="pick-status" role="status" aria-live="polite"></p></section>
  <div class="workspace" id="analysis-workspace">
  <section class="viewer panel" aria-labelledby="sample-title">
- <div class="viewer-head"><div><span class="eyebrow">当前图像</span><h2 id="sample-title">载入中…</h2></div><div class="tabs" aria-label="显示方式"><button data-mode="overlay" aria-pressed="true">模型预测</button><button data-mode="inspect" aria-pressed="false">局部核对</button><button data-mode="reviewed" hidden>围巾复核</button><button data-mode="person" aria-pressed="false">人物轮廓</button><button data-mode="comparison" aria-pressed="false">三图对照</button></div></div>
+ <div class="viewer-head"><div><span class="eyebrow">当前图像</span><h2 id="sample-title">载入中…</h2></div><div class="tabs" aria-label="显示方式"><button data-mode="overlay" aria-pressed="true">模型预测</button><button data-mode="inspect" aria-pressed="false">局部核对</button><button data-mode="edit" aria-pressed="false">人工修正</button><button data-mode="reviewed" hidden>围巾复核</button><button data-mode="person" aria-pressed="false">人物轮廓</button><button data-mode="comparison" aria-pressed="false">三图对照</button></div></div>
  <div id="stage" class="stage">
  <div id="frame" class="frame"><img id="original" alt="原始图像"><img id="layer" alt="当前解析结果"><span class="tag left">原图</span><span class="tag right" id="side-tag">解析结果</span><div class="divider" aria-hidden="true"><span>‹ ›</span></div><input id="reveal" aria-label="拖动分界线比较原图和结果" type="range" min="0" max="100" value="42"></div>
  <img id="triptych" hidden alt="由左至右分别为原图、人物轮廓及检测框、服饰解析及检测框">
@@ -33,8 +33,24 @@
  <div id="inspect-evidence" hidden>
  <div class="inspect-pair"><figure><figcaption>原图局部</figcaption><canvas id="inspect-source"></canvas></figure><figure><figcaption id="inspect-caption">模型预测</figcaption><canvas id="inspect-prediction"></canvas></figure></div>
  <fieldset id="inspect-votes"><legend>你的判断</legend><button type="button" data-vote="正确">正确</button><button type="button" data-vote="误判">误判</button><button type="button" data-vote="看不清">看不清</button></fieldset>
+ <button type="button" class="restore" id="fix-target" hidden>去修正这项 →</button>
  <p id="inspect-summary" aria-live="polite"></p>
  </div></section>
+ <section id="edit-panel" hidden aria-label="人工修正">
+ <label class="choice-label">修正对象 <select id="edit-target" disabled></select></label>
+ <div class="edit-stage"><canvas id="edit-canvas" aria-label="在图中涂出需要补入或擦除的位置" hidden></canvas></div>
+ <div id="edit-controls" hidden>
+ <div id="brush-controls">
+ <label>画笔 <select id="brush-kind"><option value="1">补入此类</option><option value="2">擦除此类</option></select></label>
+ <label>笔宽 <input id="brush-width" type="range" min="2" max="40" value="12"></label>
+ <button id="grow" class="primary">按笔迹重新分割</button><button id="paint">仅应用手涂</button><button id="clear-strokes">清除笔迹</button>
+ <div><label>整图中该类像素 <select id="replace-class"></select></label><button id="replace-mask">应用整类修改</button></div>
+ </div>
+ <button id="remove-box" hidden>移除此检测框</button>
+ <button id="undo-edit">撤销上一步</button><button id="reset-edit">恢复模型预测</button>
+ <button id="export-edit">下载修正结果 PNG</button></div>
+ <p id="edit-status" aria-live="polite"></p>
+ </section>
  <div class="viewer-foot"><span id="hint">拖动分界线对照原图</span><a id="view-original" target="_blank" rel="noopener">单独看原图 ↗</a><a id="download" download>下载结果图 ↓</a></div>
  </section>
  <section class="report panel" aria-labelledby="report-title"><div class="report-top"><span class="eyebrow">模型输出</span><h2 id="report-title">解析结果</h2></div><div id="review-note" hidden aria-live="polite"></div><div class="metrics"><div><span>检测目标</span><strong id="box-count">—</strong></div><div><span>服饰占图</span><strong id="coverage">—</strong></div></div>

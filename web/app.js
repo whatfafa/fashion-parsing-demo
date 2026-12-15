@@ -10,14 +10,15 @@ const labels = {
 const objectNames = {person:"人物",handbag:"手袋",umbrella:"雨伞",backpack:"背包",tie:"领带",suitcase:"行李箱"};
 const captions = {runway:"多人走秀 · 遮挡", uniform:"单人肖像 · 制服",flight:"颈环误报 · 复核示例",scarf:"真实围巾 · 复核示例"};
 let current;
-let mode = new URLSearchParams(location.search).get("view")==="inspect"?"inspect":"overlay";
+const initialView=new URLSearchParams(location.search).get("view");
+let mode=["inspect","edit"].includes(initialView)?initialView:"overlay";
 let selectionVersion = 0;
 function message(text, error=false) {
   $("notice").textContent=text;
   $("notice").classList.toggle("error",error);
 }
 function sizeFrame() {
-  if (!current || mode==="comparison" || mode==="inspect") return;
+  if (!current || ["comparison","inspect","edit"].includes(mode)) return;
   const [w,h]=current.metrics.working_size;
   const scale=Math.min($("stage").clientWidth/w,$("stage").clientHeight/h);
   $("frame").style.width=Math.round(w*scale)+"px";
@@ -29,10 +30,17 @@ function updateMode() {
   const file={reviewed:"reviewed.jpg",overlay:"overlay.jpg",person:"person.png",comparison:"comparison.jpg"}[mode];
   document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===mode)));
   const inspecting=mode==="inspect";
-  $("stage").hidden=inspecting;
+  const editing=mode==="edit";
+  $("stage").hidden=inspecting || editing;
+  $("edit-panel").hidden=!editing;
   $("inspect-panel").hidden=!inspecting;
-  $("download").hidden=inspecting;
+  $("download").hidden=inspecting || editing;
   renderReport();
+  if(editing) {
+    $("hint").textContent="绿色笔迹补入选中类别，红色笔迹从该类擦除。";
+    openEditor(current);
+    return;
+  }
   if (inspecting) {
     $("hint").textContent="选择核对对象，两侧显示同一位置。";
     showInspection(current);
@@ -79,8 +87,10 @@ function select(item) {
   $("frame").style.setProperty("--split",$("reveal").value+"%");
   updateMode();
 }
-function renderReport() {
-  const m=current.metrics;
+function renderReport(corrected) {
+  const m=corrected||current.metrics;
+  $("report-title").textContent=corrected?"修正后统计":"解析结果";
+  document.querySelector(".report-top .eyebrow").textContent=corrected?"人工修正":"模型输出";
   const r=m.scarf_review;
   const reviewing=mode==="reviewed" && r;
   const countsByClass={...m.garment_categories};
@@ -143,7 +153,7 @@ $("reveal").addEventListener("input",event=>$("frame").style.setProperty("--spli
 document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{
   mode=b.dataset.mode;
   const url=new URL(location.href);
-  if(mode==="inspect") url.searchParams.set("view",mode);
+  if(["inspect","edit"].includes(mode)) url.searchParams.set("view",mode);
   else url.searchParams.delete("view");
   history.replaceState(null,"",url);
   updateMode();
@@ -160,6 +170,8 @@ $("file").onchange=async event=>{
   try {
     const res=await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});
     const item=await res.json();if (!res.ok) throw Error(item.error||"分析失败。");
+    const digest=await crypto.subtle.digest("SHA-256",await file.arrayBuffer());
+    item.fingerprint=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,"0")).join("");
     item.title=file.name;
     const b=element("button",undefined,"card");b.dataset.id=item.id;
     const img=element("img");img.src=item.base+"input";img.alt="";
@@ -167,7 +179,7 @@ $("file").onchange=async event=>{
     b.append(img,name,element("span","","tick"));
     b.onclick=()=>{select(item);message("");};
     $("cards").append(b);
-    if (version===selectionVersion) {if(mode!=="inspect") mode="overlay";select(item);}
+    if (version===selectionVersion) {if(!["inspect","edit"].includes(mode)) mode="overlay";select(item);}
     message("分析完成。可切换视图或下载结果图。");
   } catch (e) {
     message(e instanceof TypeError?"无法连接本地服务，请重新启动工作台。":e.message,true);
@@ -283,6 +295,7 @@ function voteFor(key) {
 function updateVotes() {
   const select=$("inspect-target");
   const selected=voteFor(select.value);
+  $("fix-target").hidden=selected!=="误判";
   for(const button of document.querySelectorAll("[data-vote]"))
     button.setAttribute("aria-pressed",String(button.dataset.vote===selected));
   let reviewed=0;
@@ -304,5 +317,216 @@ for(const button of document.querySelectorAll("[data-vote]")) button.onclick=()=
     else sessionStorage.removeItem(storageKey);
   } catch { /* The in-memory vote still applies to this page. */ }
   updateVotes();
+};
+let editor=null, requestedTarget=null;
+const editCanvas=$("edit-canvas");
+const palette=Object.fromEntries(Object.entries(labels).map(([name,[,hex]])=>
+  [name,hex.slice(1).match(/../g).map(c=>parseInt(c,16))]));
+
+function editorTarget() {
+  const [type,index]=$("edit-target").value.split("-");
+  return {type,index:Number(index)};
+}
+function editorOptions(preferred) {
+  const menu=$("edit-target"), old=preferred||menu.value;
+  menu.replaceChildren();
+  for(const [id,name] of Object.entries(editor.item.metrics.id2label)) {
+    if(labels[name]) menu.add(new Option(labels[name][0]+" · 像素","mask-"+id));
+  }
+  for(const box of editor.value.boxes)
+    menu.add(new Option((objectNames[box.class]||box.class)+" · 框 "+(box.index+1),"box-"+box.index));
+  menu.value=old;
+  if(menu.selectedIndex<0) menu.value="mask-4";
+  menu.disabled=false;
+  configureEditTarget();
+}
+function configureEditTarget() {
+  const {type,index}=editorTarget(), brush=type==="mask";
+  $("brush-controls").hidden=!brush;
+  $("remove-box").hidden=brush;
+  const menu=$("replace-class");
+  menu.replaceChildren(new Option("移除服饰标记","0"));
+  for(const [id,name] of Object.entries(editor.item.metrics.id2label))
+    if(labels[name] && Number(id)!==index) menu.add(new Option("改为"+labels[name][0],id));
+  clearBrush();
+  drawEditor();
+  $("edit-status").textContent=brush?"在衣物内部涂绿色提示，在误选处涂红色提示，再选择重新分割或仅应用手涂。":"右图统计中的这个检测目标可单独移除。";
+}
+async function openEditor(item) {
+  if(editor?.item===item && editor.ready) {
+    if(requestedTarget) editorOptions(requestedTarget);
+    requestedTarget=null;
+    reportEdits();
+    return;
+  }
+  if(editor?.item===item) return;
+  const state={item,history:[],busy:false};
+  editor=state;
+  const preferred=requestedTarget;requestedTarget=null;
+  editCanvas.hidden=true;
+  $("edit-target").disabled=true;
+  $("edit-target").replaceChildren();
+  $("edit-controls").hidden=true;
+  $("edit-status").textContent="正在载入原图和可编辑的像素…";
+  const [w,h]=item.metrics.working_size;
+  try {
+    const [photo,mask,saved]=await Promise.all([
+      inspectionImage(item.base+"input",w,h),inspectionImage(item.base+"labels.png",w,h),readCorrection(item)
+    ]);
+    if(editor!==state) return;
+    const raw=mask.getContext("2d").getImageData(0,0,w,h).data;
+    const ids=new Uint8Array(w*h);
+    for(let i=0;i<ids.length;i++) ids[i]=raw[4*i];
+    const original={ids,boxes:item.metrics.boxes.map((b,index)=>({...b,index}))};
+    Object.assign(state,{photo:photo.getContext("2d").getImageData(0,0,w,h),original,
+      value:saved||original,marks:new Uint8Array(w*h),ready:true,saved:!!saved});
+    editCanvas.width=w;editCanvas.height=h;editCanvas.hidden=false;
+    $("edit-controls").hidden=false;
+    $("edit-controls").inert=false;
+    editorOptions(preferred || (item.metrics.garment_categories.Scarf?"mask-17":"mask-4"));
+    reportEdits();
+  } catch {
+    if(editor!==state) return;
+    editor=null;
+    $("edit-status").textContent="无法读取图像或本地修正记录，请允许浏览器本地存储后重试。";
+  }
+}
+function drawEditor(highlight=true) {
+  const ctx=editCanvas.getContext("2d"), {photo,item,value}=editor;
+  const pixels=new Uint8ClampedArray(photo.data);
+  const colors=Object.fromEntries(Object.entries(item.metrics.id2label).map(([id,name])=>[id,palette[name]]));
+  for(let i=0;i<value.ids.length;i++) {
+    const color=colors[value.ids[i]];
+    if(color) for(let k=0;k<3;k++) pixels[4*i+k]=(pixels[4*i+k]+color[k])/2;
+  }
+  ctx.putImageData(new ImageData(pixels,photo.width,photo.height),0,0);
+  const target=editorTarget();
+  for(const box of value.boxes) {
+    const [x,y,r,b]=box.xyxy;
+    const active=highlight && target.type==="box" && target.index===box.index;
+    ctx.lineWidth=active?5:2;ctx.strokeStyle=active?"#fc6748":"#ffe957";
+    ctx.strokeRect(x,y,r-x,b-y);
+    const fontSize=Math.max(12,Math.round(photo.width/55));
+    ctx.font="bold "+fontSize+"px sans-serif";
+    const text=(objectNames[box.class]||box.class)+" "+(box.index+1);
+    const baseline=Math.max(fontSize+4,y-3),height=fontSize+4;
+    ctx.fillStyle="#173729";ctx.fillRect(x,baseline-height,ctx.measureText(text).width+7,height+2);
+    ctx.fillStyle="white";ctx.fillText(text,x+3,baseline);
+  }
+  $("undo-edit").disabled=!editor.history.length;
+  $("reset-edit").disabled=!editor.saved;
+}
+function reportEdits() {
+  if(mode!=="edit" || editor.item!==current) return;
+  const m=editor.item.metrics, counts=new Uint32Array(256);
+  for(const id of editor.value.ids) counts[id]++;
+  const garments={};
+  let total=0;
+  for(const [id,name] of Object.entries(m.id2label)) if(labels[name] && counts[id]) {
+    garments[name]=counts[id];total+=counts[id];
+  }
+  renderReport({...m,scarf_review:null,scarf_review_error:null,boxes:editor.value.boxes,
+    garment_categories:garments,garment_pixels:total});
+}
+function clearBrush() {
+  editor.marks.fill(0); editor.pointer=null; editor.dirty=false;
+  $("grow").disabled=$("paint").disabled=$("clear-strokes").disabled=true;
+}
+function brushPoint(e) {
+  const rect=editCanvas.getBoundingClientRect();
+  return [Math.round((e.clientX-rect.left)*editCanvas.width/rect.width),
+    Math.round((e.clientY-rect.top)*editCanvas.height/rect.height)];
+}
+function brushLine(from,to) {
+  const radius=Number($("brush-width").value)/2, kind=Number($("brush-kind").value);
+  const [w,h]=editor.item.metrics.working_size;
+  const steps=Math.max(1,Math.ceil(Math.hypot(to[0]-from[0],to[1]-from[1])/Math.max(1,radius/2)));
+  const ctx=editCanvas.getContext("2d");
+  ctx.fillStyle=kind===1?"#60ef89":"#ff625e";
+  for(let step=1;step<=steps;step++) {
+    const x=from[0]+(to[0]-from[0])*step/steps, y=from[1]+(to[1]-from[1])*step/steps;
+    for(let row=Math.max(0,Math.floor(y-radius));row<=Math.min(h-1,y+radius);row++)
+      for(let col=Math.max(0,Math.floor(x-radius));col<=Math.min(w-1,x+radius);col++)
+        if((col-x)**2+(row-y)**2<=radius**2) editor.marks[row*w+col]=kind;
+    ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();
+  }
+  editor.dirty=true;
+  $("grow").disabled=$("paint").disabled=$("clear-strokes").disabled=false;
+}
+editCanvas.onpointerdown=e=>{
+  if(editor.busy || e.button!==0 || editorTarget().type!=="mask" || editor.pointer) return;
+  const point=brushPoint(e);
+  editor.pointer={id:e.pointerId,point};
+  editCanvas.setPointerCapture(e.pointerId);
+  brushLine(point,point);
+};
+editCanvas.onpointermove=e=>{
+  if(editor?.pointer?.id!==e.pointerId) return;
+  const point=brushPoint(e);brushLine(editor.pointer.point,point);editor.pointer.point=point;
+};
+editCanvas.onlostpointercapture=()=>{if(editor) editor.pointer=null;};
+$("clear-strokes").onclick=()=>{clearBrush();drawEditor();};
+$("edit-target").onchange=configureEditTarget;
+$("fix-target").onclick=()=>{
+  requestedTarget=$("inspect-target").value;
+  document.querySelector('[data-mode="edit"]').click();
+};
+async function commitEdit(value,note,action="apply") {
+  const state=editor;
+  if(state.busy) return;
+  state.busy=true;
+  $("edit-controls").inert=true;
+  $("edit-status").textContent="正在保存修正…";
+  $("edit-target").disabled=true;
+  const saved=value!==state.original;
+  try {
+    await writeCorrection(state.item,saved?value:null);
+    if(action==="undo") state.history.pop();
+    else {state.history.push(state.value);if(state.history.length>5) state.history.shift();}
+    state.value=value;state.saved=saved;
+    if(editor!==state) return;
+    editorOptions();reportEdits();
+    $("edit-status").textContent=note+"。已保存到本机浏览器。";
+  } catch {
+    if(editor===state) $("edit-status").textContent="保存失败，当前修改尚未应用，请重试。";
+  } finally {
+    state.busy=false;
+    if(editor===state){$("edit-controls").inert=false;$("edit-target").disabled=false;}
+  }
+}
+function commitPixels(ids,verb) {
+  let changed=0;
+  for(let i=0;i<ids.length;i++) if(ids[i]!==editor.value.ids[i]) changed++;
+  if(!changed) {
+    $("edit-status").textContent="没有像素发生变化，请在缺失或误选的位置下笔，或换一个类别。";
+    return;
+  }
+  commitEdit({...editor.value,ids},verb+" "+changed.toLocaleString()+" 个像素");
+}
+function applyBrush(expand) {
+  const ids=refineWithBrush(editor.value.ids,editor.photo.data,editCanvas.width,
+    editor.marks,editorTarget().index,expand,Math.max(18,Number($("brush-width").value)*3));
+  commitPixels(ids,expand?"已根据笔迹和附近颜色重新分割，改变":"已按手涂改变");
+}
+$("grow").onclick=()=>applyBrush(true);
+$("paint").onclick=()=>applyBrush(false);
+$("replace-mask").onclick=()=>{
+  const from=editorTarget().index,to=Number($("replace-class").value);
+  commitPixels(editor.value.ids.map(id=>id===from?to:id),"已整类修改");
+};
+$("remove-box").onclick=()=>{
+  const index=editorTarget().index;
+  commitEdit({...editor.value,boxes:editor.value.boxes.filter(b=>b.index!==index)},"已移除检测框 "+(index+1));
+};
+$("undo-edit").onclick=()=>commitEdit(editor.history.at(-1),"已撤销上一步","undo");
+$("reset-edit").onclick=()=>commitEdit(editor.original,"已恢复初始模型预测");
+$("export-edit").onclick=()=>{
+  if(editor.dirty) {
+    $("edit-status").textContent="请先应用或清除当前笔迹，再下载修正结果。";
+    return;
+  }
+  drawEditor(false);
+  const link=document.createElement("a");link.download=editor.item.title+"-人工修正.png";
+  link.href=editCanvas.toDataURL("image/png");link.click();drawEditor();
 };
 startup().catch(e=>message(e.message,true));

@@ -75,7 +75,7 @@ const workshop = (() => {
     setStatus("正在读取原图与服饰边界…");
     try {
       const maskFile=item.metrics.scarf_review?"reviewed_labels.png":"labels.png";
-      const [im,mask]=await Promise.all([loadImage(item.base+"input"),loadImage(item.base+maskFile)]);
+      const [im,mask,correction]=await Promise.all([loadImage(item.base+"input"),loadImage(item.base+maskFile),readCorrection(item).catch(()=>null)]);
       if (ticket!==version) return;
       const [w,h]=item.metrics.working_size;
       if (mask.naturalWidth!==w || mask.naturalHeight!==h) throw Error("mask size");
@@ -86,7 +86,17 @@ const workshop = (() => {
       const mc=map.getContext("2d",{willReadFrequently:true});
       mc.drawImage(mask,0,0);const raw=mc.getImageData(0,0,w,h).data;
       ids=new Uint8Array(w*h);const counts=new Uint32Array(256);
-      for (let i=0;i<ids.length;i++){ids[i]=raw[i*4];counts[ids[i]]++;}
+      if(correction) {
+        singlePerson=correction.boxes.filter(box=>box.class==="person").length===1;
+        get("tool-image-name").textContent=item.title+" · 人工修正";
+      }
+      for (let i=0;i<ids.length;i++) {
+        const reviewed=raw[i*4];
+        const edited=correction?.ids[i];
+        // A box-only or unrelated edit leaves the automatic scarf exclusion intact.
+        ids[i]=reviewed===255 && item.metrics.id2label[edited]==="Scarf"?255:(edited??reviewed);
+        counts[ids[i]]++;
+      }
       srcCanvas.hidden=false;
       const available=Object.entries(item.metrics.id2label)
         .filter(([id,name])=>counts[id] && Object.hasOwn(labels,name)).sort((a,b)=>counts[b[0]]-counts[a[0]]);

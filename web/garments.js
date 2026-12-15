@@ -1,5 +1,73 @@
 "use strict";
 
+// Expand brush hints through nearby pixels of similar colour. Distinct seed
+// colours stay distinct even when one stroke crosses a textured garment.
+function refineWithBrush(ids, rgba, width, marks, target, expand, reach) {
+  const result=ids.slice(), n=ids.length;
+  const queue=new Int32Array(n), owner=new Int32Array(n);
+  owner.fill(-1);
+  let tail=0;
+  for(let i=0;i<n;i++) {
+    if(!marks[i]) continue;
+    owner[i]=i;
+    queue[tail++]=i;
+  }
+  for(let head=0;head<tail;head++) {
+    const i=queue[head], seed=owner[i], add=marks[seed]===1;
+    if(add) result[i]=target;
+    else if(ids[i]===target) result[i]=0;
+    if(!expand) continue;
+    const x=i%width;
+    for(const j of [x?i-1:-1,x<width-1?i+1:-1,i-width,i+width]) {
+      if(j<0 || j>=n || owner[j]!==-1 || (!add && ids[j]!==target)) continue;
+      const dx=j%width-seed%width, dy=Math.floor(j/width)-Math.floor(seed/width);
+      if(dx*dx+dy*dy>reach*reach) continue;
+      let fromSeed=0, edge=0;
+      for(let c=0;c<3;c++) {
+        fromSeed+=(rgba[4*j+c]-rgba[4*seed+c])**2;
+        edge+=(rgba[4*j+c]-rgba[4*i+c])**2;
+      }
+      if(fromSeed>48**2 || edge>32**2) continue;
+      owner[j]=seed;
+      queue[tail++]=j;
+    }
+  }
+  return result;
+}
+
+let editDatabase;
+function correctionStore() {
+  if(!editDatabase) editDatabase=new Promise((resolve,reject)=>{
+    const request=indexedDB.open("fashion-image-corrections",1);
+    request.onupgradeneeded=()=>request.result.createObjectStore("images");
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error);
+  });
+  return editDatabase;
+}
+function correctionKey(item) {
+  return (item.fingerprint||item.id)+"/"+item.metrics.working_size.join("x");
+}
+async function readCorrection(item) {
+  const db=await correctionStore();
+  return new Promise((resolve,reject)=>{
+    const req=db.transaction("images").objectStore("images").get(correctionKey(item));
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+}
+async function writeCorrection(item,value) {
+  const db=await correctionStore();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction("images","readwrite");
+    const store=tx.objectStore("images");
+    if(value) store.put(value,correctionKey(item));
+    else store.delete(correctionKey(item));
+    tx.oncomplete=resolve;
+    tx.onabort=()=>reject(tx.error);
+  });
+}
+
 // Used for local selection when the detector cannot isolate a single wearer.
 function componentAt(ids, width, start) {
   const value = ids[start], seen = new Uint8Array(ids.length);

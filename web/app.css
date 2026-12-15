@@ -3,6 +3,10 @@
 #review-note{margin:0 0 13px;padding:10px 12px;background:#f5f2e4;border-left:3px solid #ad8733;font-size:13px}#review-note p{margin:3px 0 0}.tabs{max-width:100%;flex-wrap:wrap}.viewer-head{flex-wrap:wrap}.cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
 
 [hidden]{display:none!important}
+#edit-panel{padding:0 20px 16px}#edit-panel label{font-size:13px}#edit-panel select,#edit-controls button{font:inherit;padding:5px 8px;border:1px solid #bac9ba;border-radius:4px}
+#edit-controls button:not(.primary),#edit-panel select{background:white;color:#244832}#edit-controls button:disabled{opacity:.45}
+.edit-stage{margin:10px 0;background:#e8ebe2;display:flex;justify-content:center}.edit-stage canvas{max-width:100%;max-height:52vh;width:auto;height:auto;touch-action:none;cursor:crosshair}
+#edit-controls,#brush-controls{font-size:13px}#edit-controls button,#brush-controls label{margin:3px 3px 3px 0}#brush-width{width:75px;vertical-align:middle}#edit-status{font-size:13px;color:#465c4e}
 #inspect-panel{padding:0 20px 16px}
 #inspect-target{font:inherit;max-width:100%}
 #inspect-status,#inspect-summary{font-size:13px;color:#536457;margin:10px 0}
