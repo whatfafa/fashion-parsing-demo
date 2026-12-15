@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#123e35"><title>服装解析工作台 · 时尚智能</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body>
+<header><div class="bar"><div class="brand"><span class="mark" aria-hidden="true">织</span><span>时尚智能实验室</span></div><div class="nav"><span class="status"><i></i>本地演示</span><a href="https://github.com/whatfafa/fashion-parsing-demo" target="_blank" rel="noreferrer">查看源码 ↗</a></div></div></header>
+<main>
+ <div class="intro"><div><h1>服装解析工作台</h1><p>对照原图，查看人物轮廓、服饰类别和检测结果。</p></div><div class="upload"><button id="choose" class="primary"><b aria-hidden="true">＋</b> 上传图片</button><input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden><small>JPG、PNG 或 WebP · 最大 16 MB</small></div></div>
+ <div id="notice" role="status" aria-live="polite"></div>
+ <div class="workspace">
+ <section class="viewer panel" aria-labelledby="sample-title">
+ <div class="viewer-head"><div><span class="eyebrow">当前图像</span><h2 id="sample-title">载入中…</h2></div><div class="tabs" aria-label="显示方式"><button data-mode="overlay" aria-pressed="true">服饰解析</button><button data-mode="person" aria-pressed="false">人物轮廓</button><button data-mode="comparison" aria-pressed="false">三图对照</button></div></div>
+ <div id="stage" class="stage">
+ <div id="frame" class="frame"><img id="original" alt="原始图像"><img id="layer" alt="当前解析结果"><span class="tag left">原图</span><span class="tag right" id="side-tag">解析结果</span><div class="divider" aria-hidden="true"><span>‹ ›</span></div><input id="reveal" aria-label="拖动分界线比较原图和结果" type="range" min="0" max="100" value="42"></div>
+ <img id="triptych" hidden alt="由左至右分别为原图、人物轮廓及检测框、服饰解析及检测框">
+ </div>
+ <div class="viewer-foot"><span id="hint">拖动分界线对照原图</span><a id="download" download>下载结果图 ↓</a></div>
+ </section>
+ <section class="report panel" aria-labelledby="report-title"><div class="report-top"><span class="eyebrow">模型输出</span><h2 id="report-title">解析结果</h2></div><div class="metrics"><div><span>检测目标</span><strong id="box-count">—</strong></div><div><span>服饰占图</span><strong id="coverage">—</strong></div></div>
+ <h3>服饰类别 <small>占服饰像素</small></h3><div id="classes"></div><h3 class="detect">检测明细 <small>阈值 <span id="threshold">0.70</span></small></h3><div id="objects" class="objects"></div><p id="dims" class="dimensions"></p></section>
+ </div>
+ <section class="samples" aria-labelledby="sample-heading"><div class="sample-head"><h2 id="sample-heading">示例图库</h2><span>选择图片查看实测结果</span></div><div class="cards" id="cards"></div></section>
+ <footer><span>徐华颖 · 时尚智能课程项目</span><span>Faster R-CNN / DeepLabV3 / SegFormer</span></footer>
+</main></body></html>
