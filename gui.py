@@ -14,8 +14,8 @@ import webbrowser
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 ROOT = Path(__file__).resolve().parent
-EXAMPLES = {"runway": "时装秀队列", "uniform": "海军制服", "flight": "飞行服"}
-ARTIFACTS = {"overlay.jpg", "comparison.jpg", "person.png", "metrics.json"}
+EXAMPLES = {"runway": "时装秀队列", "uniform": "海军制服", "flight": "飞行服", "scarf": "蓝色围巾"}
+ARTIFACTS = {"overlay.jpg", "reviewed.jpg", "comparison.jpg", "person.png", "metrics.json"}
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "text/javascript; charset=utf-8", ".jpg": "image/jpeg",
          ".png": "image/png", ".json": "application/json; charset=utf-8"}

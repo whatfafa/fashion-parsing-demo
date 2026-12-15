@@ -11,6 +11,8 @@ from torchvision.models.detection import FasterRCNN_ResNet50_FPN_Weights, faster
 from torchvision.models.segmentation import DeepLabV3_ResNet50_Weights, deeplabv3_resnet50
 from transformers import SegformerForSemanticSegmentation, SegformerImageProcessor
 
+from scarf_review import ScarfReview, UNRESOLVED
+
 MODEL = "mattmdjaga/segformer_b2_clothes"
 REVISION = "584abc1e1d260e23c0fc627c5217a09b2b461046"
 TARGETS = {"person", "handbag", "tie", "backpack", "umbrella", "suitcase"}
@@ -79,6 +81,7 @@ def comparison(original, baseline, overlay, present, names):
 class FashionDemo:
     def __init__(self, device, local_model):
         self.device = device
+        self.scarf_review = ScarfReview(device)
         self.dw = FasterRCNN_ResNet50_FPN_Weights.COCO_V1
         self.sw = DeepLabV3_ResNet50_Weights.COCO_WITH_VOC_LABELS_V1
         self.detector = fasterrcnn_resnet50_fpn(weights=self.dw).to(device).eval()
@@ -125,6 +128,22 @@ class FashionDemo:
                   "total_pixels":int(labels.size), "garment_pixels":int(sum(int(counts[k]) for k in present)),
                   "garment_categories":{self.names[k]:int(counts[k]) for k in present},
                   "id2label":self.names}
+        if counts[17]:
+            try:
+                reviewed, details = self.scarf_review.apply(im, labels)
+            except (OSError, RuntimeError, ValueError) as error:
+                report["scarf_review_error"] = "复核模型无法加载或运行，当前显示原始预测。"
+                print(f"Scarf review unavailable: {error}")
+            else:
+                display = blend(im, reviewed, COLORS)
+                pending = reviewed == UNRESOLVED
+                pixels = np.asarray(display).copy()
+                y, x = np.nonzero(pending)
+                hatch = (x + y) % 12 < 4
+                pixels[y[hatch], x[hatch]] = [255, 192, 75]
+                draw_boxes(Image.fromarray(pixels), boxes).save(dest/"reviewed.jpg", quality=94)
+                Image.fromarray(reviewed).save(dest/"reviewed_labels.png")
+                report["scarf_review"] = details
         (dest/"metrics.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
         print(f"{path.name}: {len(boxes)} boxes -> {dest}")
 

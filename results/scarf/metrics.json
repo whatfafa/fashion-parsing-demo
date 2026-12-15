@@ -1,0 +1,90 @@
+{
+  "file": "scarf.jpg",
+  "source_size": [
+    747,
+    960
+  ],
+  "working_size": [
+    747,
+    960
+  ],
+  "threshold": 0.7,
+  "boxes": [
+    {
+      "class": "person",
+      "score": 0.998586,
+      "xyxy": [
+        399,
+        138,
+        649,
+        955
+      ]
+    },
+    {
+      "class": "handbag",
+      "score": 0.816884,
+      "xyxy": [
+        442,
+        296,
+        610,
+        549
+      ]
+    }
+  ],
+  "person_pixels": 117685,
+  "total_pixels": 717120,
+  "garment_pixels": 102198,
+  "garment_categories": {
+    "Hat": 5467,
+    "Upper-clothes": 34577,
+    "Pants": 38154,
+    "Left-shoe": 451,
+    "Right-shoe": 1061,
+    "Scarf": 22488
+  },
+  "id2label": {
+    "0": "Background",
+    "1": "Hat",
+    "2": "Hair",
+    "3": "Sunglasses",
+    "4": "Upper-clothes",
+    "5": "Skirt",
+    "6": "Pants",
+    "7": "Dress",
+    "8": "Belt",
+    "9": "Left-shoe",
+    "10": "Right-shoe",
+    "11": "Face",
+    "12": "Left-leg",
+    "13": "Right-leg",
+    "14": "Left-arm",
+    "15": "Right-arm",
+    "16": "Bag",
+    "17": "Scarf"
+  },
+  "scarf_review": {
+    "proposed_pixels": 22488,
+    "retained_pixels": 22488,
+    "unresolved_pixels": 0,
+    "regions": [
+      {
+        "pixels": 22488,
+        "box": [
+          461,
+          246,
+          588,
+          552
+        ],
+        "status": "retained",
+        "scores": {
+          "scarf": 18.893,
+          "helmet_ring": 13.481,
+          "collar": 17.441,
+          "necklace": 15.101,
+          "tie": 16.928
+        },
+        "best_match": "scarf"
+      }
+    ]
+  }
+}

@@ -50,5 +50,30 @@
     "15": "Right-arm",
     "16": "Bag",
     "17": "Scarf"
+  },
+  "scarf_review": {
+    "proposed_pixels": 12690,
+    "retained_pixels": 0,
+    "unresolved_pixels": 12690,
+    "regions": [
+      {
+        "pixels": 12690,
+        "box": [
+          120,
+          182,
+          309,
+          295
+        ],
+        "status": "needs_review",
+        "scores": {
+          "scarf": 14.191,
+          "helmet_ring": 19.091,
+          "collar": 17.647,
+          "necklace": 14.272,
+          "tie": 14.285
+        },
+        "best_match": "helmet_ring"
+      }
+    ]
   }
 }

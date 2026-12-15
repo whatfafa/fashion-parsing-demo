@@ -5,9 +5,22 @@
 
 ## 网页演示
 
-Windows 双击 **启动网页.cmd**，或在本目录运行 `python gui.py --open`。默认地址为 **http://127.0.0.1:8650**。三张样图使用仓库内的实测结果，打开即可浏览。拖动图上分界线比较原图与服饰解析，也可切换人物轮廓或三图对照，下载当前结果图。
+Windows 双击 **启动网页.cmd**，或在本目录运行 `python gui.py --open`。默认地址为 **http://127.0.0.1:8650**。四张样图使用仓库内的实测结果，打开即可浏览。拖动图上分界线比较原图与服饰解析，也可切换人物轮廓或三图对照，下载当前结果图。
 
 点击 **上传图片** 可运行三个模型分析自己的照片。首次推理需要安装下方依赖并准备权重，支持 16 MB、3200 万像素以内的 JPEG、PNG、WebP。上传图片及其结果保存在本机服务的临时目录，正常退出服务时清理。命令行可加 `--clothes-model 路径` 指定服饰模型目录，或加 `--port 端口` 更改监听端口。按 Ctrl+C 退出。网页入口是 [gui.py](gui.py)，模型推理是 [demo.py](demo.py)，界面文件位于 [web](web/)。
+
+## 围巾误判复核
+
+在网页中选择 **飞行服** 或 **蓝色围巾**。默认进入「围巾复核」，拖动分界线可直接比较原始服饰预测与复核后的叠图。紫色表示保留的围巾，黄色斜线表示需要人工确认。右栏同步切换统计口径。原始解析和三图对照仍对应课程论文中的基线。
+
+SegFormer 提出围巾候选时，系统按八邻域把区域分开，取带上下文的原图局部，使用 [TinyCLIP](https://huggingface.co/wkcn/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M) 比较织物围巾、硬质头盔颈环、衣领、项链与领带五个文本描述。围巾的相似度分数须高于其他描述至少 1.0 才保留。小于 64 像素或缺乏支持的候选进入待确认。这些分数用于比较描述，未经概率校准。首次遇到围巾候选需联网下载约 94 MB 的复核权重，后续可使用缓存。复核无法运行时界面会显示原因并提供原始结果。
+
+| 样图 | 原判围巾像素 | 复核保留 | 待人工确认 |
+|---|---:|---:|---:|
+| 飞行服 | 12,690 | 0 | 12,690 |
+| 蓝色围巾 | 22,488 | 22,488 | 0 |
+
+这是一组正反例演示，无法据此估计整体准确率。复核只处理原模型已提出的围巾候选。命令行和网页使用同一推理流程。含候选的输出目录多出 reviewed.jpg 和 reviewed_labels.png。后者的 255 表示待确认，其余像素沿用原编号。metrics.json 的 scarf_review 字段记录各区域的数量、位置和分数，基线字段保留原意。
 
 ## 环境与安装
 
@@ -30,7 +43,7 @@ macOS/Linux 将上述解释器路径替换为 .venv/bin/python。首次运行需
 .\.venv\Scripts\python.exe demo.py examples --clothes-model C:\models\segformer_b2_clothes
 ```
 
-第一条处理全部样图，第二条仅改变检测框筛选阈值。默认阈值为 0.70，支持 JPEG、PNG 和 WebP。设备默认为 CPU，安装兼容的 CUDA 版 PyTorch 后可用 --device cuda。读取时按 EXIF 转正，长边最大 1600 像素，输出框与掩码均对应这张工作图。目录模式要求文件主名各不相同。
+第一条处理含围巾验证图在内的全部样图，第二条仅改变检测框筛选阈值。默认阈值为 0.70，支持 JPEG、PNG 和 WebP。设备默认为 CPU，安装兼容的 CUDA 版 PyTorch 后可用 --device cuda。读取时按 EXIF 转正，长边最大 1600 像素，输出框与掩码均对应这张工作图。目录模式要求文件主名各不相同。
 
 ## 输出与读图
 
@@ -57,6 +70,8 @@ macOS/Linux 将上述解释器路径替换为 .venv/bin/python。首次运行需
 ![飞行服对照](results/flight/comparison.jpg)
 
 ## 样图来源与使用条件
+
+- **scarf.jpg** — megan leetz，[Woman wearing a Scarf](https://commons.wikimedia.org/wiki/File:Woman_wearing_a_Scarf.jpg)，[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)。本项目缩放并转存照片，结果图增加模型标注。
 
 - **runway.jpg** — Noura Alswailem，[Fashion Shows.jpg](https://commons.wikimedia.org/wiki/File:Fashion_Shows.jpg)，[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)。示例经过 JPEG 转存，带框、着色及并排对照的改编图沿用同一许可。
 - **uniform.jpg** — 美国海军格蕾丝·霍珀官方肖像，美国联邦政府作品。图像副本来自 [Matplotlib 样例数据](https://github.com/matplotlib/matplotlib/blob/v3.10.0/lib/matplotlib/mpl-data/sample_data/grace_hopper.jpg)，本项目转存为 JPEG 并生成标注叠图。
