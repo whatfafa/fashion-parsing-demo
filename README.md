@@ -1,0 +1,60 @@
+# 时尚图像服装检测与解析演示系统
+
+输入穿搭照片，输出目标框、穿着者轮廓和逐像素服饰类别。Faster R-CNN 与 DeepLabV3 复现课程第 3 章的检测和分割示例。SegFormer 补充上衣、裤装、连衣裙、帽子等细类。三条分支各自读取同一张图，框与掩码之间没有实例归属关系。
+
+## 环境与安装
+
+已在 Windows、Python 3.12.10、PyTorch 2.8.0 CPU、Torchvision 0.23.0、Transformers 4.55.4 上运行。建议使用独立环境。以下为 Windows PowerShell 命令，在仓库根目录执行。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cpu
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe demo.py examples/uniform.jpg
+```
+
+macOS/Linux 将上述解释器路径替换为 .venv/bin/python。首次运行需下载模型，之后可使用本机缓存。Torchvision 的两个权重位于 torch.hub.get_dir() 下的 checkpoints 目录。服饰分支默认从 [Hugging Face 模型库](https://huggingface.co/mattmdjaga/segformer_b2_clothes/tree/584abc1e1d260e23c0fc627c5217a09b2b461046) 加载固定版本。也可下载同一版本的 config.json、preprocessor_config.json、model.safetensors 到本地文件夹，通过 --clothes-model 指定。权重不纳入仓库。
+
+## 运行
+
+```powershell
+.\.venv\Scripts\python.exe demo.py examples --out results
+.\.venv\Scripts\python.exe demo.py examples/runway.jpg --threshold 0.85 --out results_085
+.\.venv\Scripts\python.exe demo.py examples --clothes-model C:\models\segformer_b2_clothes
+```
+
+第一条处理全部样图，第二条仅改变检测框筛选阈值。默认阈值为 0.70，支持 JPEG、PNG 和 WebP。设备默认为 CPU，安装兼容的 CUDA 版 PyTorch 后可用 --device cuda。读取时按 EXIF 转正，长边最大 1600 像素，输出框与掩码均对应这张工作图。目录模式要求文件主名各不相同。
+
+## 输出与读图
+
+每个输入对应 results/<文件主名>/。overlay.jpg 可直接展示。comparison.jpg 从左至右为原图、目标框加 DeepLabV3 人物掩码、同一组目标框加 SegFormer 服饰掩码。黄色框上的数值是检测分数。person.png 中白色表示人物；labels.png 保留 0–17 的原始类别编号，可查 metrics.json 的 id2label。前景颜色使用 50% 透明度，只覆盖衣物与配饰。少量孤立像素也进入记录。
+
+| 样图 | 人物框 | 配饰框 | 人物像素占全图 | 服饰像素占全图 |
+|---|---:|---|---:|---:|
+| 时装秀队列 | 10 | 手袋 1 | 51.96% | 18.28% |
+| 海军制服 | 1 | 领带 1 | 59.19% | 44.57% |
+| 飞行服 | 1 | 无 | 43.92% | 33.74% |
+
+以上为三张样图的预测输出。面积比例描述模型着色范围。样图没有人工真值，不能据此报告准确率或 IoU。
+
+### 时装秀队列
+
+![时装秀队列对照](results/runway/comparison.jpg)
+
+### 海军制服
+
+![制服对照](results/uniform/comparison.jpg)
+
+### 飞行服
+
+![飞行服对照](results/flight/comparison.jpg)
+
+## 样图来源与使用条件
+
+- **runway.jpg** — Noura Alswailem，[Fashion Shows.jpg](https://commons.wikimedia.org/wiki/File:Fashion_Shows.jpg)，[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)。示例经过 JPEG 转存，带框、着色及并排对照的改编图沿用同一许可。
+- **uniform.jpg** — 美国海军格蕾丝·霍珀官方肖像，美国联邦政府作品。图像副本来自 [Matplotlib 样例数据](https://github.com/matplotlib/matplotlib/blob/v3.10.0/lib/matplotlib/mpl-data/sample_data/grace_hopper.jpg)，本项目转存为 JPEG 并生成标注叠图。
+- **flight.jpg** — NASA 宇航员 Eileen Collins 肖像，来自 [scikit-image astronaut](https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.astronaut)（公有领域），使用 [v0.24.0 样图](https://github.com/scikit-image/scikit-image/blob/v0.24.0/skimage/data/astronaut.png) 转存，结果图含模型着色与检测框。
+
+## 模型资料
+
+[Torchvision Faster R-CNN](https://docs.pytorch.org/vision/0.23/models/generated/torchvision.models.detection.fasterrcnn_resnet50_fpn.html) · [Torchvision DeepLabV3](https://docs.pytorch.org/vision/0.23/models/generated/torchvision.models.segmentation.deeplabv3_resnet50.html) · [服饰解析模型卡](https://huggingface.co/mattmdjaga/segformer_b2_clothes)。模型与样图使用条件分别见各自来源。
