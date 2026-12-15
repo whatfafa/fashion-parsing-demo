@@ -1,0 +1,67 @@
+"use strict";
+
+// A click selects one connected region; the dropdown selects every pixel of a class.
+function componentAt(ids, width, start) {
+  const value = ids[start], seen = new Uint8Array(ids.length);
+  const queue = new Int32Array(ids.length);
+  let head = 0, tail = 1;
+  queue[0] = start;
+  seen[start] = 1;
+  while (head < tail) {
+    const index = queue[head++], x = index % width;
+    const y = Math.floor(index / width);
+    for (let row = Math.max(0, y-1); row <= Math.min(ids.length/width-1, y+1); row++) {
+      for (let col = Math.max(0, x-1); col <= Math.min(width-1, x+1); col++) {
+        const i = row*width + col;
+        if (!seen[i] && ids[i] === value) {
+          seen[i] = 1;
+          queue[tail++] = i;
+        }
+      }
+    }
+  }
+  return seen;
+}
+
+function extractGarment(source, ids, width, id, region) {
+  const bins = new Map();
+  let left=width, right=-1, top=ids.length/width, bottom=-1, total=0, lum=0;
+  for (let i=0;i<ids.length;i++) {
+    if (ids[i]!==id || (region && !region[i])) continue;
+    const x=i%width, y=Math.floor(i/width), j=i*4;
+    left=Math.min(left,x); right=Math.max(right,x);
+    top=Math.min(top,y); bottom=Math.max(bottom,y);
+    const r=source[j], g=source[j+1], b=source[j+2];
+    const key=(r>>5)*64+(g>>5)*8+(b>>5);
+    if (!bins.has(key)) bins.set(key,[0,0,0,0]);
+    const bin=bins.get(key); bin[0]++; bin[1]+=r; bin[2]+=g; bin[3]+=b;
+    lum+=.2126*r+.7152*g+.0722*b;
+    total++;
+  }
+  if (!total) return null;
+  const w=right-left+1, h=bottom-top+1, pixels=new Uint8ClampedArray(w*h*4);
+  for (let y=top;y<=bottom;y++) for (let x=left;x<=right;x++) {
+    const i=y*width+x;
+    if (ids[i]!==id || (region && !region[i])) continue;
+    const dest=((y-top)*w+x-left)*4;
+    pixels.set(source.subarray(i*4,i*4+3),dest);
+    pixels[dest+3]=255;
+  }
+  const palette=Array.from(bins.values()).sort((a,b)=>b[0]-a[0]).slice(0,3).map(bin=>{
+    const hex=bin.slice(1).map(sum=>Math.round(sum/bin[0]).toString(16).padStart(2,"0")).join("");
+    return {hex:"#"+hex.toUpperCase(),share:bin[0]/total};
+  });
+  return {w,h,pixels,palette,total,meanLum:lum/total};
+}
+
+function garmentPixels(cut, tint) {
+  if (!tint) return cut.pixels;
+  const rgb=[1,3,5].map(i=>parseInt(tint.slice(i,i+2),16));
+  const out=cut.pixels.slice();
+  for (let i=0;i<out.length;i+=4) {
+    if (!out[i+3]) continue;
+    const difference=.2126*out[i]+.7152*out[i+1]+.0722*out[i+2]-cut.meanLum;
+    for (let c=0;c<3;c++) out[i+c]=rgb[c]+difference*.9;
+  }
+  return out;
+}

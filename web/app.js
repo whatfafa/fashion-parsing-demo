@@ -54,6 +54,7 @@ function element(tag, text, cls) {
 }
 function select(item) {
   current=item;
+  workshop.show(item);
   selectionVersion++;
   $("sample-title").textContent=item.title;
   const hasReview=Boolean(item.metrics.scarf_review);

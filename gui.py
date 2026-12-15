@@ -15,7 +15,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 ROOT = Path(__file__).resolve().parent
 EXAMPLES = {"runway": "时装秀队列", "uniform": "海军制服", "flight": "飞行服", "scarf": "蓝色围巾"}
-ARTIFACTS = {"overlay.jpg", "reviewed.jpg", "comparison.jpg", "person.png", "metrics.json"}
+ARTIFACTS = {"labels.png", "reviewed_labels.png", "overlay.jpg", "reviewed.jpg", "comparison.jpg", "person.png", "metrics.json"}
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "text/javascript; charset=utf-8", ".jpg": "image/jpeg",
          ".png": "image/png", ".json": "application/json; charset=utf-8"}
@@ -88,7 +88,8 @@ class Page(BaseHTTPRequestHandler):
             return self.reply({"service": "fashion-parsing-demo"})
         if route == "/api/examples":
             return self.reply([describe(k, v, ROOT / "results" / k) for k, v in EXAMPLES.items()])
-        files = {"/":"index.html", "/app.css":"app.css", "/app.js":"app.js"}
+        files = {"/":"index.html", "/app.css":"app.css", "/app.js":"app.js",
+                 "/garments.js":"garments.js", "/workshop.js":"workshop.js"}
         if route in files:
             p = ROOT / "web" / files[route]
         else:
