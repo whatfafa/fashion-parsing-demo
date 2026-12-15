@@ -3,6 +3,7 @@ const workshop = (() => {
   const get=id=>document.getElementById(id);
   let active=false, ticket=0, item=null, photo=null, ids=null, cut=null, tint=null;
   const srcCanvas=get("pick-photo"), preview=get("cutout"), choices=get("garment-choice");
+  let singlePerson=false;
 
   function setStatus(text) {get("pick-status").textContent=text;}
   function empty() {
@@ -44,7 +45,8 @@ const workshop = (() => {
     get("tint").value=cut.palette[0].hex;
     get("save-cut").disabled=false;
     get("tint").disabled=false;
-    get("cut-info").textContent=labels[en][0]+" · "+(region?"点击的连通区域":"全图同类区域")+" · "+
+    const scope=region?"点击的相连区域":singlePerson?"全部可见部分":"全图同类区域";
+    get("cut-info").textContent=labels[en][0]+" · "+scope+" · "+
       cut.total.toLocaleString()+" 像素 · "+cut.w+" × "+cut.h+" px";
     const swatches=get("swatches");swatches.replaceChildren();
     for (const {hex,share} of cut.palette) {
@@ -53,14 +55,21 @@ const workshop = (() => {
       span.append(chip,document.createTextNode(hex+" · "+(100*share).toFixed(1)+"%"));
       swatches.append(span);
     }
-    setStatus("点图中的服饰可单独选取相连区域，也可用类别菜单选择全图同类服饰。");
     drawCut();
+    const ctx=srcCanvas.getContext("2d");
+    ctx.putImageData(photo,0,0);
+    ctx.fillStyle="rgba(12,19,24,0.48)";
+    ctx.fillRect(0,0,photo.width,photo.height);
+    ctx.drawImage(preview,cut.left,cut.top);
+    setStatus(singlePerson?"亮处是选中的"+labels[en][0]+"。点击其他衣物可切换，遮挡处在预览中保持透明。":
+      "亮处是当前选区。点图可选相连区域，类别菜单可选全图同类服饰。");
   }
   async function show(next) {
     item=next;
     const version=++ticket;
     empty(); photo=null; ids=null;
     if (!active || !item) return;
+    singlePerson=item.metrics.boxes.filter(box=>box.class==="person").length===1;
     get("tool-image-name").textContent=item.title;
     get("tint-value").textContent="原色";
     setStatus("正在读取原图与服饰边界…");
@@ -84,7 +93,8 @@ const workshop = (() => {
       if (!available.length) {setStatus("这张图没有可提取的服饰区域。可以换一张照片。");return;}
       for(const [id,name] of available) choices.add(new Option(labels[name][0],id));
       choices.disabled=false;
-      choose(Number(available[0][0]));
+      const preferred=singlePerson && available.find(([,name])=>name==="Upper-clothes");
+      choose(Number((preferred || available[0])[0]));
     } catch(e) {
       if (ticket===version) setStatus("无法读取抠图所需的图像，请刷新页面并确认本地工作台已更新。");
     }
@@ -100,7 +110,7 @@ const workshop = (() => {
       setStatus(id===255?"这里是待确认区域，请点已识别的服饰。":"这里没有识别到服饰，请点衣料、帽子或围巾。");
       return;
     }
-    choose(id,componentAt(ids,photo.width,pos));
+    choose(id,singlePerson?null:componentAt(ids,photo.width,pos));
   };
   get("tint").oninput=e=>{if(cut){tint=e.target.value;drawCut();}};
   get("restore-color").onclick=()=>{if(cut){tint=null;get("tint").value=cut.palette[0].hex;drawCut();}};

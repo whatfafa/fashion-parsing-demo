@@ -1,6 +1,6 @@
 "use strict";
 
-// A click selects one connected region; the dropdown selects every pixel of a class.
+// Used for local selection when the detector cannot isolate a single wearer.
 function componentAt(ids, width, start) {
   const value = ids[start], seen = new Uint8Array(ids.length);
   const queue = new Int32Array(ids.length);
@@ -51,7 +51,7 @@ function extractGarment(source, ids, width, id, region) {
     const hex=bin.slice(1).map(sum=>Math.round(sum/bin[0]).toString(16).padStart(2,"0")).join("");
     return {hex:"#"+hex.toUpperCase(),share:bin[0]/total};
   });
-  return {w,h,pixels,palette,total,meanLum:lum/total};
+  return {left,top,w,h,pixels,palette,total,meanLum:lum/total};
 }
 
 function garmentPixels(cut, tint) {

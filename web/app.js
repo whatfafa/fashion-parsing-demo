@@ -128,7 +128,7 @@ async function startup() {
     b.append(img,name,element("span","","tick"));b.onclick=()=>{select(s);if (!$("choose").disabled) message("");};
     $("cards").append(b);
   }
-  select(samples.find(s=>"#"+s.id===location.hash)||samples[0]);
+  select(samples.find(s=>"#"+s.id===location.hash)||samples.find(s=>s.id==="scarf")||samples[0]);
 }
 $("reveal").addEventListener("input",event=>$("frame").style.setProperty("--split",event.target.value+"%"));
 document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{mode=b.dataset.mode;updateMode();});
