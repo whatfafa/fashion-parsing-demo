@@ -364,6 +364,7 @@ async function openEditor(item) {
   editor=state;
   const preferred=requestedTarget;requestedTarget=null;
   editCanvas.hidden=true;
+  $("edit-diff").hidden=true;
   $("edit-target").disabled=true;
   $("edit-target").replaceChildren();
   $("edit-controls").hidden=true;
@@ -392,7 +393,12 @@ async function openEditor(item) {
   }
 }
 function drawEditor(highlight=true) {
-  const ctx=editCanvas.getContext("2d"), {photo,item,value}=editor;
+  renderEditOverlay(editCanvas,editor.value,highlight);
+  $("undo-edit").disabled=!editor.history.length;
+  $("reset-edit").disabled=!editor.saved;
+}
+function renderEditOverlay(canvas,value,highlight=false) {
+  const ctx=canvas.getContext("2d"), {photo,item}=editor;
   const pixels=new Uint8ClampedArray(photo.data);
   const colors=Object.fromEntries(Object.entries(item.metrics.id2label).map(([id,name])=>[id,palette[name]]));
   for(let i=0;i<value.ids.length;i++) {
@@ -413,8 +419,41 @@ function drawEditor(highlight=true) {
     ctx.fillStyle="#173729";ctx.fillRect(x,baseline-height,ctx.measureText(text).width+7,height+2);
     ctx.fillStyle="white";ctx.fillText(text,x+3,baseline);
   }
-  $("undo-edit").disabled=!editor.history.length;
-  $("reset-edit").disabled=!editor.saved;
+}
+function showEditDifference() {
+  const {original,value,item,photo}=editor;
+  const {width,height}=photo;
+  let left=width,top=height,right=0,bottom=0;
+  const changes=new Map();
+  const name=id=>labels[item.metrics.id2label[id]]?.[0]||"未标为服饰";
+  if(original.ids!==value.ids) for(let i=0;i<value.ids.length;i++) {
+    const from=original.ids[i],to=value.ids[i];
+    if(from===to) continue;
+    const key=from*256+to;
+    changes.set(key,(changes.get(key)||0)+1);
+    const x=i%width,y=Math.floor(i/width);
+    left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x+1);bottom=Math.max(bottom,y+1);
+  }
+  const present=new Set(value.boxes.map(b=>b.index));
+  for(const b of original.boxes) if(!present.has(b.index)) {
+    const key="已移除"+(objectNames[b.class]||b.class)+"检测框";
+    changes.set(key,(changes.get(key)||0)+1);
+    const [x,y,r,d]=b.xyxy;
+    left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,r);bottom=Math.max(bottom,d);
+  }
+  $("edit-diff").hidden=!changes.size;
+  if(!changes.size) return;
+  $("edit-changes").textContent=Array.from(changes,([key,count])=>typeof key==="string"?
+    key+" "+count+" 个":name(key>>8)+" → "+name(key&255)+"，"+count.toLocaleString("zh-CN")+" 个像素").join("；");
+  const pad=Math.max(12,Math.ceil(Math.max(right-left,bottom-top)*0.16));
+  const x=Math.max(0,left-pad),y=Math.max(0,top-pad);
+  const w=Math.min(width,right+pad)-x,h=Math.min(height,bottom+pad)-y;
+  const overlay=document.createElement("canvas");overlay.width=width;overlay.height=height;
+  for(const [id,snapshot] of [["diff-before",original],["diff-after",value]]) {
+    renderEditOverlay(overlay,snapshot);
+    const canvas=$(id);canvas.width=w;canvas.height=h;
+    canvas.getContext("2d").drawImage(overlay,x,y,w,h,0,0,w,h);
+  }
 }
 function reportEdits() {
   if(mode!=="edit" || editor.item!==current) return;
@@ -427,6 +466,7 @@ function reportEdits() {
   }
   renderReport({...m,scarf_review:null,scarf_review_error:null,boxes:editor.value.boxes,
     garment_categories:garments,garment_pixels:total});
+  showEditDifference();
 }
 function clearBrush() {
   editor.marks.fill(0); editor.pointer=null; editor.dirty=false;
@@ -487,6 +527,7 @@ async function commitEdit(value,note,action="apply") {
     if(editor!==state) return;
     editorOptions();reportEdits();
     $("edit-status").textContent=note+"。已保存到本机浏览器。";
+    if(mode==="edit" && !$("edit-diff").hidden) $("edit-diff").scrollIntoView({block:"nearest"});
   } catch {
     if(editor===state) $("edit-status").textContent="保存失败，当前修改尚未应用，请重试。";
   } finally {
@@ -512,6 +553,11 @@ $("grow").onclick=()=>applyBrush(true);
 $("paint").onclick=()=>applyBrush(false);
 $("replace-mask").onclick=()=>{
   const from=editorTarget().index,to=Number($("replace-class").value);
+  if(!editor.value.ids.includes(from)) {
+    const name=labels[editor.item.metrics.id2label[from]][0];
+    $("edit-status").textContent="当前图中「"+name+"」为 0 像素。"+($("edit-diff").hidden?"":"上方「你的修改」显示已保存的效果。");
+    return;
+  }
   commitPixels(editor.value.ids.map(id=>id===from?to:id),"已整类修改");
 };
 $("remove-box").onclick=()=>{

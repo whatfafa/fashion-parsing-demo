@@ -37,6 +37,10 @@
  <p id="inspect-summary" aria-live="polite"></p>
  </div></section>
  <section id="edit-panel" hidden aria-label="人工修正">
+ <section id="edit-diff" hidden aria-label="修正前后对照">
+ <h3>你的修改</h3><p id="edit-changes" aria-live="polite"></p>
+ <div class="inspect-pair"><figure><figcaption>修正前 · 模型预测</figcaption><canvas id="diff-before" aria-label="修改位置的模型预测"></canvas></figure><figure><figcaption>修正后 · 已保存</figcaption><canvas id="diff-after" aria-label="相同位置的人工修正"></canvas></figure></div>
+ </section>
  <label class="choice-label">修正对象 <select id="edit-target" disabled></select></label>
  <div class="edit-stage"><canvas id="edit-canvas" aria-label="在图中涂出需要补入或擦除的位置" hidden></canvas></div>
  <div id="edit-controls" hidden>
