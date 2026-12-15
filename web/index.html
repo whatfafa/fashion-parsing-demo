@@ -22,12 +22,12 @@
  </div></div><p id="pick-status" role="status" aria-live="polite"></p></section>
  <div class="workspace" id="analysis-workspace">
  <section class="viewer panel" aria-labelledby="sample-title">
- <div class="viewer-head"><div><span class="eyebrow">当前图像</span><h2 id="sample-title">载入中…</h2></div><div class="tabs" aria-label="显示方式"><button data-mode="reviewed" hidden>围巾复核</button><button data-mode="overlay" aria-pressed="true">原始解析</button><button data-mode="person" aria-pressed="false">人物轮廓</button><button data-mode="comparison" aria-pressed="false">三图对照</button></div></div>
+ <div class="viewer-head"><div><span class="eyebrow">当前图像</span><h2 id="sample-title">载入中…</h2></div><div class="tabs" aria-label="显示方式"><button data-mode="overlay" aria-pressed="true">模型预测</button><button data-mode="reviewed" hidden>围巾复核</button><button data-mode="person" aria-pressed="false">人物轮廓</button><button data-mode="comparison" aria-pressed="false">三图对照</button></div></div>
  <div id="stage" class="stage">
  <div id="frame" class="frame"><img id="original" alt="原始图像"><img id="layer" alt="当前解析结果"><span class="tag left">原图</span><span class="tag right" id="side-tag">解析结果</span><div class="divider" aria-hidden="true"><span>‹ ›</span></div><input id="reveal" aria-label="拖动分界线比较原图和结果" type="range" min="0" max="100" value="42"></div>
  <img id="triptych" hidden alt="由左至右分别为原图、人物轮廓及检测框、服饰解析及检测框">
  </div>
- <div class="viewer-foot"><span id="hint">拖动分界线对照原图</span><a id="download" download>下载结果图 ↓</a></div>
+ <div class="viewer-foot"><span id="hint">拖动分界线对照原图</span><a id="view-original" target="_blank" rel="noopener">单独看原图 ↗</a><a id="download" download>下载结果图 ↓</a></div>
  </section>
  <section class="report panel" aria-labelledby="report-title"><div class="report-top"><span class="eyebrow">模型输出</span><h2 id="report-title">解析结果</h2></div><div id="review-note" hidden aria-live="polite"></div><div class="metrics"><div><span>检测目标</span><strong id="box-count">—</strong></div><div><span>服饰占图</span><strong id="coverage">—</strong></div></div>
  <h3>服饰类别 <small>占服饰像素</small></h3><div id="classes"></div><h3 class="detect">检测明细 <small>阈值 <span id="threshold">0.70</span></small></h3><div id="objects" class="objects"></div><p id="dims" class="dimensions"></p></section>

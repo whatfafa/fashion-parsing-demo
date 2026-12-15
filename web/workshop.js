@@ -126,6 +126,10 @@ const workshop = (() => {
   };
   function activate(on) {
     active=on;
+    const url=new URL(location.href);
+    if (on) url.searchParams.set("tool","cutout");
+    else url.searchParams.delete("tool");
+    history.replaceState(null,"",url);
     get("workshop").hidden=!on;
     get("analysis-workspace").hidden=on;
     get("show-workshop").setAttribute("aria-pressed",String(on));

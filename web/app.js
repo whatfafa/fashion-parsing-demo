@@ -33,15 +33,11 @@ function updateMode() {
   if (triple) $("triptych").src=current.base+file;
   else {
     const reviewing = mode==="reviewed";
-    $("original").src=current.base+(reviewing?"overlay.jpg":"input");
-    $("original").alt=reviewing?"原始服饰预测":"原图";
-    document.querySelector(".tag.left").textContent=reviewing?"复核前":"原图";
     $("layer").src=current.base+file;
-    $("side-tag").textContent=reviewing?"复核后":mode==="person"?"人物掩码":"服饰解析";
+    $("side-tag").textContent=reviewing?"复核结果":mode==="person"?"人物轮廓":"模型预测";
     sizeFrame();
   }
-  $("hint").textContent=triple?"从左至右：原图、人物轮廓、服饰解析":mode==="person"?"白色为人物像素，拖动可与原图对照":"拖动分界线对照原图";
-  if (mode==="reviewed") $("hint").textContent="拖动分界线：左边是原始预测，右边是复核结果";
+  $("hint").textContent=triple?"从左到右依次为原图、人物轮廓和服饰解析":"向右拖动可看更多原图，向左拖动可看更多"+$("side-tag").textContent+"。";
   renderReport();
   $("download").href=current.base+file;
   $("download").download=current.title+"-"+file;
@@ -57,16 +53,20 @@ function select(item) {
   workshop.show(item);
   selectionVersion++;
   $("sample-title").textContent=item.title;
+  $("original").src=item.base+"input";
+  $("view-original").href=item.base+"input";
+  const url=new URL(location.href);
+  url.hash=Object.hasOwn(captions,item.id)?item.id:"";
+  history.replaceState(null,"",url);
   const hasReview=Boolean(item.metrics.scarf_review);
   document.querySelector('[data-mode="reviewed"]').hidden=!hasReview;
-  if (hasReview) mode="reviewed";
-  else if (mode==="reviewed") mode="overlay";
+  if (!hasReview && mode==="reviewed") mode="overlay";
   document.querySelectorAll(".card").forEach(btn=>{
     const active=btn.dataset.id===item.id;
     btn.setAttribute("aria-pressed",String(active));
     btn.querySelector(".tick").textContent=active?"✓":"";
   });
-  $("reveal").value=hasReview?22:42;
+  $("reveal").value=50;
   $("frame").style.setProperty("--split",$("reveal").value+"%");
   updateMode();
 }
