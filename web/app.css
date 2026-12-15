@@ -3,6 +3,17 @@
 #review-note{margin:0 0 13px;padding:10px 12px;background:#f5f2e4;border-left:3px solid #ad8733;font-size:13px}#review-note p{margin:3px 0 0}.tabs{max-width:100%;flex-wrap:wrap}.viewer-head{flex-wrap:wrap}.cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
 
 [hidden]{display:none!important}
+#inspect-panel{padding:0 20px 16px}
+#inspect-target{font:inherit;max-width:100%}
+#inspect-status,#inspect-summary{font-size:13px;color:#536457;margin:10px 0}
+.inspect-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.inspect-pair figure{margin:0;background:#e8ebe2;border:1px solid #d5dcce;border-radius:5px;overflow:hidden}
+.inspect-pair figcaption{background:#f8f9f5;padding:6px 10px;font-size:13px;font-weight:650;color:#294932}
+.inspect-pair canvas{display:block;width:100%;height:clamp(170px,30vh,340px);object-fit:contain}
+#inspect-votes{border:0;padding:0;margin:14px 0 0}
+#inspect-votes legend{font-size:13px;margin-bottom:5px}
+#inspect-votes button{background:white;color:#285039;border:1px solid #b8c9b8;border-radius:4px;padding:5px 14px;margin-right:6px}
+#inspect-votes button[aria-pressed=true]{background:#174534;color:white;border-color:#174534}
 .tool-switch{display:flex;gap:6px;border-bottom:1px solid #d0d7ca;margin:0 0 16px}
 .tool-switch button{border:0;border-bottom:3px solid transparent;background:transparent;padding:8px 19px 10px;color:#506453}
 .tool-switch button[aria-pressed=true]{border-bottom-color:#215639;color:#163e2d;font-weight:700}
