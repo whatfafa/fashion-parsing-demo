@@ -10,6 +10,8 @@ const labels = {
 const objectNames = {person:"人物",handbag:"手袋",umbrella:"雨伞",backpack:"背包",tie:"领带",suitcase:"行李箱"};
 const captions = {runway:"多人走秀 · 遮挡", uniform:"单人肖像 · 制服",flight:"颈环误报 · 复核示例",scarf:"真实围巾 · 复核示例"};
 let current;
+let result=null, viewVersion=0;
+const correctionUpdates=typeof BroadcastChannel==="function"?new BroadcastChannel("fashion-corrections"):null;
 const initialView=new URLSearchParams(location.search).get("view");
 let mode=["inspect","edit"].includes(initialView)?initialView:"overlay";
 let selectionVersion = 0;
@@ -24,8 +26,9 @@ function sizeFrame() {
   $("frame").style.width=Math.round(w*scale)+"px";
   $("frame").style.height=Math.round(h*scale)+"px";
 }
-function updateMode() {
-  if (!current) return;
+async function updateMode() {
+  if (!result || result.item!==current) return;
+  const version=++viewVersion;
   const triple=mode==="comparison";
   const file={reviewed:"reviewed.jpg",overlay:"overlay.jpg",person:"person.png",comparison:"comparison.jpg"}[mode];
   document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===mode)));
@@ -35,7 +38,8 @@ function updateMode() {
   $("edit-panel").hidden=!editing;
   $("inspect-panel").hidden=!inspecting;
   $("download").hidden=inspecting || editing;
-  renderReport();
+  document.querySelector('[data-mode="overlay"]').textContent=result.value?"修正结果":"模型预测";
+  renderReport(result.metrics);
   if(editing) {
     $("hint").textContent="绿色笔迹补入选中类别，红色笔迹从该类擦除。";
     openEditor(current);
@@ -48,16 +52,29 @@ function updateMode() {
   }
   $("frame").style.display=triple?"none":"block";
   $("triptych").hidden=!triple;
-  if (triple) $("triptych").src=current.base+file;
+  const edited=result.value && mode!=="person";
+  let source=current.base+file;
+  if(edited) {
+    $("download").hidden=true;
+    (triple?$("triptych"):$("layer")).removeAttribute("src");
+    try {source=await correctedImage(result,triple);}
+    catch {
+      if(version===viewVersion) $("hint").textContent="修正结果图加载失败，请点当前视图重试。";
+      return;
+    }
+    if(version!==viewVersion) return;
+    $("download").hidden=false;
+  }
+  if (triple) $("triptych").src=source;
   else {
     const reviewing = mode==="reviewed";
-    $("layer").src=current.base+file;
-    $("side-tag").textContent=reviewing?"复核结果":mode==="person"?"人物轮廓":"模型预测";
+    $("layer").src=source;
+    $("side-tag").textContent=edited?"人工修正":reviewing?"复核结果":mode==="person"?"人物轮廓":"模型预测";
     sizeFrame();
   }
   $("hint").textContent=triple?"从左到右依次为原图、人物轮廓和服饰解析":"向右拖动可看更多原图，向左拖动可看更多"+$("side-tag").textContent+"。";
-  $("download").href=current.base+file;
-  $("download").download=current.title+"-"+file;
+  $("download").href=source;
+  $("download").download=current.title+"-"+(edited?(triple?"修正后三图对照.png":"人工修正.png"):file);
 }
 function element(tag, text, cls) {
   const e=document.createElement(tag);
@@ -65,10 +82,15 @@ function element(tag, text, cls) {
   if (cls) e.className=cls;
   return e;
 }
-function select(item) {
+async function select(item) {
   current=item;
-  workshop.show(item);
-  selectionVersion++;
+  result=null;
+  viewVersion++;
+  const version=++selectionVersion;
+  const value=await readCorrection(item).catch(()=>null);
+  if(version!==selectionVersion) return;
+  setResult(item,value);
+  workshop.show(item,value);
   $("sample-title").textContent=item.title;
   $("original").src=item.base+"input";
   $("view-original").href=item.base+"input";
@@ -87,6 +109,16 @@ function select(item) {
   $("frame").style.setProperty("--split",$("reveal").value+"%");
   updateMode();
 }
+function setResult(item,value) {
+  result={item,value,metrics:value?correctedMetrics(item.metrics,value):null};
+  inspection=null;
+}
+if(correctionUpdates) correctionUpdates.onmessage=event=>{
+  if(current && event.data===correctionKey(current)) {
+    editor=null;
+    select(current);
+  }
+};
 function renderReport(corrected) {
   const m=corrected||current.metrics;
   $("report-title").textContent=corrected?"修正后统计":"解析结果";
@@ -201,10 +233,10 @@ async function inspectionImage(url,width,height) {
 
 function inspectionTargets(metrics,mask,width) {
   const bounds=new Map();
-  for (let i=0;i<mask.length;i+=4) {
+  for (let i=0;i<mask.length;i++) {
     const id=mask[i];
     if (!labels[metrics.id2label[id]]) continue;
-    const index=i/4, x=index%width, y=Math.floor(index/width);
+    const x=i%width, y=Math.floor(i/width);
     if (!bounds.has(id)) bounds.set(id,[x,y,x+1,y+1]);
     const box=bounds.get(id);
     box[0]=Math.min(box[0],x); box[1]=Math.min(box[1],y);
@@ -215,7 +247,7 @@ function inspectionTargets(metrics,mask,width) {
     return {key:"mask-"+id,label:name+" · 分割区域",box,id,color};
   });
   const detections=metrics.boxes.map((entry,i)=>({
-    key:"box-"+i,label:(objectNames[entry.class]||entry.class)+" · 检测框 "+(i+1),
+    key:"box-"+(entry.index??i),label:(objectNames[entry.class]||entry.class)+" · 检测框 "+((entry.index??i)+1),
     box:entry.xyxy,score:entry.score
   }));
   const scarf=garments.find(t=>metrics.id2label[t.id]==="Scarf");
@@ -224,7 +256,7 @@ function inspectionTargets(metrics,mask,width) {
 
 async function showInspection(item) {
   if (inspection?.item===item) return;
-  const state={item};
+  const state={item,value:result.value};
   inspection=state;
   const select=$("inspect-target");
   select.disabled=true;
@@ -235,17 +267,23 @@ async function showInspection(item) {
   try {
     const [photo,maskImage]=await Promise.all([
       inspectionImage(item.base+"input",width,height),
-      inspectionImage(item.base+"labels.png",width,height)
+      state.value?null:inspectionImage(item.base+"labels.png",width,height)
     ]);
-    if (inspection!==state) return;
-    const mask=maskImage.getContext("2d").getImageData(0,0,width,height).data;
-    const targets=inspectionTargets(item.metrics,mask,width);
+    if (inspection!==state || result?.item!==item) return;
+    let mask=state.value?.ids;
+    if(!mask) {
+      const raw=maskImage.getContext("2d").getImageData(0,0,width,height).data;
+      mask=new Uint8Array(width*height);
+      for(let i=0;i<mask.length;i++) mask[i]=raw[i*4];
+    }
+    const targets=inspectionTargets(result.metrics||item.metrics,mask,width);
     Object.assign(state,{photo,mask,targets});
     for (const target of targets) select.add(new Option(target.label,target.key));
     if (!targets.length) {
       $("inspect-status").textContent="模型未输出服饰区域或检测框。";
       return;
     }
+    if(state.value && targets.some(t=>t.key==="mask-4")) select.value="mask-4";
     select.disabled=false;
     $("inspect-evidence").hidden=false;
     drawInspection();
@@ -272,7 +310,7 @@ function drawInspection() {
     const region=ctx.getImageData(0,0,w,h);
     const rgb=target.color.slice(1).match(/../g).map(hex=>parseInt(hex,16));
     for(let row=0;row<h;row++) for(let col=0;col<w;col++) {
-      if(mask[((row+y)*photo.width+x+col)*4]!==target.id) continue;
+      if(mask[(row+y)*photo.width+x+col]!==target.id) continue;
       const p=(row*w+col)*4;
       for(let c=0;c<3;c++) region.data[p+c]=region.data[p+c]*0.4+rgb[c]*0.6;
     }
@@ -283,12 +321,16 @@ function drawInspection() {
     ctx.strokeRect(left-x,top-y,right-left,bottom-top);
     $("inspect-status").textContent="模型置信度 "+(100*target.score).toFixed(1)+"%。请对照左图，判断框内是否有该物品。";
   }
-  $("inspect-caption").textContent="模型预测 · "+target.label;
+  $("inspect-caption").textContent=(inspection.value?"人工修正":"模型预测")+" · "+target.label;
   updateVotes();
 }
 
+function voteKey(key) {
+  const revision=inspection.value?"/"+(inspection.value.revision||"saved"):"";
+  return "fashion-review/"+inspection.item.id+revision+"/"+key;
+}
 function voteFor(key) {
-  const storageKey="fashion-review/"+inspection.item.id+"/"+key;
+  const storageKey=voteKey(key);
   if (inspectionVotes.has(storageKey)) return inspectionVotes.get(storageKey);
   try {return sessionStorage.getItem(storageKey);} catch {return null;}
 }
@@ -310,7 +352,7 @@ $("inspect-target").onchange=drawInspection;
 for(const button of document.querySelectorAll("[data-vote]")) button.onclick=()=>{
   const key=$("inspect-target").value;
   const value=voteFor(key)===button.dataset.vote?null:button.dataset.vote;
-  const storageKey="fashion-review/"+inspection.item.id+"/"+key;
+  const storageKey=voteKey(key);
   inspectionVotes.set(storageKey,value);
   try {
     if(value) sessionStorage.setItem(storageKey,value);
@@ -372,7 +414,7 @@ async function openEditor(item) {
   const [w,h]=item.metrics.working_size;
   try {
     const [photo,mask,saved]=await Promise.all([
-      inspectionImage(item.base+"input",w,h),inspectionImage(item.base+"labels.png",w,h),readCorrection(item)
+      inspectionImage(item.base+"input",w,h),inspectionImage(item.base+"labels.png",w,h),result.value
     ]);
     if(editor!==state) return;
     const raw=mask.getContext("2d").getImageData(0,0,w,h).data;
@@ -393,12 +435,12 @@ async function openEditor(item) {
   }
 }
 function drawEditor(highlight=true) {
-  renderEditOverlay(editCanvas,editor.value,highlight);
+  renderEditOverlay(editCanvas,editor.value,editor,highlight?editorTarget():null);
   $("undo-edit").disabled=!editor.history.length;
   $("reset-edit").disabled=!editor.saved;
 }
-function renderEditOverlay(canvas,value,highlight=false) {
-  const ctx=canvas.getContext("2d"), {photo,item}=editor;
+function renderEditOverlay(canvas,value,{photo,item},target=null) {
+  const ctx=canvas.getContext("2d");
   const pixels=new Uint8ClampedArray(photo.data);
   const colors=Object.fromEntries(Object.entries(item.metrics.id2label).map(([id,name])=>[id,palette[name]]));
   for(let i=0;i<value.ids.length;i++) {
@@ -406,19 +448,50 @@ function renderEditOverlay(canvas,value,highlight=false) {
     if(color) for(let k=0;k<3;k++) pixels[4*i+k]=(pixels[4*i+k]+color[k])/2;
   }
   ctx.putImageData(new ImageData(pixels,photo.width,photo.height),0,0);
-  const target=editorTarget();
-  for(const box of value.boxes) {
+  drawResultBoxes(ctx,value.boxes,target);
+}
+function drawResultBoxes(ctx,boxes,target=null) {
+  for(const box of boxes) {
     const [x,y,r,b]=box.xyxy;
-    const active=highlight && target.type==="box" && target.index===box.index;
+    const active=target?.type==="box" && target.index===box.index;
     ctx.lineWidth=active?5:2;ctx.strokeStyle=active?"#fc6748":"#ffe957";
     ctx.strokeRect(x,y,r-x,b-y);
-    const fontSize=Math.max(12,Math.round(photo.width/55));
+    const fontSize=Math.max(12,Math.round(ctx.canvas.width/55));
     ctx.font="bold "+fontSize+"px sans-serif";
     const text=(objectNames[box.class]||box.class)+" "+(box.index+1);
     const baseline=Math.max(fontSize+4,y-3),height=fontSize+4;
     ctx.fillStyle="#173729";ctx.fillRect(x,baseline-height,ctx.measureText(text).width+7,height+2);
     ctx.fillStyle="white";ctx.fillText(text,x+3,baseline);
   }
+}
+async function correctedImage(state,triple) {
+  const {item,value}=state, [w,h]=item.metrics.working_size;
+  if(!state.images) {
+    state.images=inspectionImage(item.base+"input",w,h).then(original=>{
+      const overlay=document.createElement("canvas");overlay.width=w;overlay.height=h;
+      const photo=original.getContext("2d").getImageData(0,0,w,h);
+      renderEditOverlay(overlay,value,{photo,item});
+      return {original,overlay,url:overlay.toDataURL("image/png")};
+    }).catch(err=>{delete state.images;throw err;});
+  }
+  const {original,overlay,url}=await state.images;
+  if(!triple) return url;
+  if(state.comparison) return state.comparison;
+  const person=await inspectionImage(item.base+"person.png",w,h);
+  drawResultBoxes(person.getContext("2d"),value.boxes);
+  const sheet=document.createElement("canvas"), scale=Math.min(1,720/h);
+  const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
+  const panel=Math.max(180,width);
+  sheet.width=panel*3;sheet.height=height+36;
+  const ctx=sheet.getContext("2d");
+  ctx.fillStyle="#f6f5ef";ctx.fillRect(0,0,sheet.width,sheet.height);
+  ctx.fillStyle="#16382e";ctx.font="16px sans-serif";
+  [original,person,overlay].forEach((image,i)=>{
+    ctx.fillText(["原图","人物轮廓与检测框","修正后服饰解析"][i],i*panel+8,24);
+    ctx.drawImage(image,i*panel+(panel-width)/2,36,width,height);
+  });
+  state.comparison=sheet.toDataURL("image/png");
+  return state.comparison;
 }
 function showEditDifference() {
   const {original,value,item,photo}=editor;
@@ -450,22 +523,25 @@ function showEditDifference() {
   const w=Math.min(width,right+pad)-x,h=Math.min(height,bottom+pad)-y;
   const overlay=document.createElement("canvas");overlay.width=width;overlay.height=height;
   for(const [id,snapshot] of [["diff-before",original],["diff-after",value]]) {
-    renderEditOverlay(overlay,snapshot);
+    renderEditOverlay(overlay,snapshot,editor);
     const canvas=$(id);canvas.width=w;canvas.height=h;
     canvas.getContext("2d").drawImage(overlay,x,y,w,h,0,0,w,h);
   }
 }
-function reportEdits() {
-  if(mode!=="edit" || editor.item!==current) return;
-  const m=editor.item.metrics, counts=new Uint32Array(256);
-  for(const id of editor.value.ids) counts[id]++;
+function correctedMetrics(m,value) {
+  const counts=new Uint32Array(256);
+  for(const id of value.ids) counts[id]++;
   const garments={};
   let total=0;
   for(const [id,name] of Object.entries(m.id2label)) if(labels[name] && counts[id]) {
     garments[name]=counts[id];total+=counts[id];
   }
-  renderReport({...m,scarf_review:null,scarf_review_error:null,boxes:editor.value.boxes,
-    garment_categories:garments,garment_pixels:total});
+  return {...m,scarf_review:null,scarf_review_error:null,boxes:value.boxes,
+    garment_categories:garments,garment_pixels:total};
+}
+function reportEdits() {
+  if(mode!=="edit" || editor.item!==current) return;
+  renderReport(result?.metrics || correctedMetrics(current.metrics,editor.value));
   showEditDifference();
 }
 function clearBrush() {
@@ -520,12 +596,20 @@ async function commitEdit(value,note,action="apply") {
   $("edit-target").disabled=true;
   const saved=value!==state.original;
   try {
+    if(saved && (!value.revision || action==="apply")) value={...value,revision:crypto.randomUUID()};
     await writeCorrection(state.item,saved?value:null);
+    correctionUpdates?.postMessage(correctionKey(state.item));
     if(action==="undo") state.history.pop();
     else {state.history.push(state.value);if(state.history.length>5) state.history.shift();}
     state.value=value;state.saved=saved;
-    if(editor!==state) return;
+    if(current && correctionKey(current)===correctionKey(state.item)) {
+      setResult(current,saved?value:null);
+      workshop.show(current,saved?value:null);
+      if(mode!=="edit") updateMode();
+    }
+    if(editor!==state || current!==state.item) return;
     editorOptions();reportEdits();
+    document.querySelector('[data-mode="overlay"]').textContent=saved?"修正结果":"模型预测";
     $("edit-status").textContent=note+"。已保存到本机浏览器。";
     if(mode==="edit" && !$("edit-diff").hidden) $("edit-diff").scrollIntoView({block:"nearest"});
   } catch {
