@@ -47,7 +47,8 @@ function correctionStore() {
 }
 function correctionKey(item) {
   const suffix={ccp_course:"/ccp-1",ccp_linear_512:"/ccp-linear-512-1",ccp_context:"/ccp-context-1",ccp_point_mlp:"/ccp-point-1"};
-  return (item.fingerprint||item.id)+"/"+item.metrics.working_size.join("x")+(suffix[item.metrics.parsing_model]||"");
+  const model=item.metrics.parsing_model||"pretrained";
+  return (item.fingerprint||item.id)+"/"+item.metrics.working_size.join("x")+(suffix[model.replace(/_flip$/,"")]||"")+(model.endsWith("_flip")?"-flip":"");
 }
 async function readCorrection(item) {
   const db=await correctionStore();

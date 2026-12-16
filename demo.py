@@ -11,7 +11,7 @@ from torchvision.models.detection import FasterRCNN_ResNet50_FPN_Weights, faster
 from torchvision.models.segmentation import DeepLabV3_ResNet50_Weights, deeplabv3_resnet50
 from transformers import SegformerForSemanticSegmentation, SegformerImageProcessor
 
-from course_head import COURSE_SIZE, ContextHead, load_course_head
+from course_head import COURSE_SIZE, ContextHead, load_course_head, garment_scores
 from scarf_review import ScarfReview, UNRESOLVED
 
 MODEL = "mattmdjaga/segformer_b2_clothes"
@@ -80,7 +80,8 @@ def comparison(original, baseline, overlay, present, names):
 
 
 class FashionDemo:
-    def __init__(self, device, local_model, course_weights=None):
+    def __init__(self, device, local_model, course_weights=None, flip=False):
+        self.flip = flip
         self.device = device
         self.scarf_review = ScarfReview(device)
         self.dw = FasterRCNN_ResNet50_FPN_Weights.COCO_V1
@@ -101,6 +102,8 @@ class FashionDemo:
                 self.parsing_model = f"ccp_linear_{self.course_head.input_size}"
             if isinstance(self.course_head, ContextHead):
                 self.parsing_model = "ccp_context" if self.course_head.use_context else "ccp_point_mlp"
+        if flip:
+            self.parsing_model += "_flip"
         self.names = self.parser.config.id2label
 
     @torch.inference_mode()
@@ -122,9 +125,7 @@ class FashionDemo:
         person = (base == self.sw.meta["categories"].index("person")).cpu().numpy()
         size = {"height": self.course_head.input_size, "width": self.course_head.input_size} if self.course_head is not None else self.processor.size
         inp = self.processor(images=im, size=size, return_tensors="pt").to(self.device)
-        logits = self.parser(**inp).logits
-        if self.course_head is not None:
-            logits = self.course_head(logits)
+        logits = garment_scores(self.parser, self.course_head, inp.pixel_values, self.flip)
         labels = F.interpolate(logits, size=shape, mode="bilinear", align_corners=False).argmax(1)[0]
         labels = labels.cpu().numpy().astype("uint8")
         counts = np.bincount(labels.ravel(), minlength=len(self.names))
@@ -170,6 +171,7 @@ def main():
     parser.add_argument("--device",choices=["cpu","cuda"],default="cpu")
     parser.add_argument("--clothes-model",help="Optional local checkpoint directory")
     parser.add_argument("--course-head", type=Path, help="Trained CCP residual head")
+    parser.add_argument("--flip", action="store_true", help="Average aligned original and mirrored garment predictions")
     args = parser.parse_args()
     if not 0 <= args.threshold <= 1:
         parser.error("--threshold must be between 0 and 1")
@@ -182,7 +184,7 @@ def main():
     if len({p.stem.casefold() for p in files}) != len(files):
         parser.error("Use distinct image stems to keep outputs separate")
     torch.set_num_threads(min(4, torch.get_num_threads()))
-    demo = FashionDemo(args.device, args.clothes_model, args.course_head)
+    demo = FashionDemo(args.device, args.clothes_model, args.course_head, args.flip)
     for path in files:
         demo.run(path, args.out, args.threshold)
 

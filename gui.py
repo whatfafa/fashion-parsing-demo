@@ -29,7 +29,8 @@ def describe(key, title, results):
 
 
 class Studio:
-    def __init__(self, temp, clothes_model, course_weights):
+    def __init__(self, temp, clothes_model, course_weights, flip=False):
+        self.flip = flip
         self.course_weights = course_weights
         self.temp = Path(temp)
         self.clothes_model = clothes_model
@@ -46,7 +47,7 @@ class Studio:
             cached = all((cache / n).is_file() for n in
                          ("config.json", "preprocessor_config.json", "model.safetensors"))
             local = self.clothes_model or (str(cache) if cached else None)
-            self.model = FashionDemo("cpu", local, self.course_weights)
+            self.model = FashionDemo("cpu", local, self.course_weights, self.flip)
         directory = self.temp / key
         self.model.run(directory / "original.png", directory, 0.70)
         return describe(key, "上传图像", directory / "original")
@@ -88,7 +89,15 @@ class Page(BaseHTTPRequestHandler):
         route = urlsplit(self.path).path
         if route == "/api/status":
             return self.reply({"service": "fashion-parsing-demo", "course_head": bool(self.server.studio.course_weights),
-                              "course_weight_sha256": self.server.course_digest})
+                              "flip": self.server.studio.flip, "course_weight_sha256": self.server.course_digest})
+        if route == "/api/flip":
+            path = ROOT / "training" / "flip_512.json"
+            if not path.is_file():
+                return self.reply({"error": "尚未运行翻转实验"}, 404)
+            report = json.loads(path.read_text(encoding="utf8"))
+            changes = ROOT / "data" / "ccp" / "flip_512_previews" / "changes.json"
+            report["preview_changes"] = json.loads(changes.read_text()) if changes.is_file() else {}
+            return self.reply(report)
         if route == "/api/experiments":
             runs = {}
             for kind in ("context", "point_mlp", "linear_512"):
@@ -108,7 +117,7 @@ class Page(BaseHTTPRequestHandler):
             folder = ROOT / "data" / "ccp" / "previews"
             return self.reply([p.stem for p in sorted(folder.glob("[0-9][0-9][0-9][0-9].jpg"))])
         preview_routes = {"/test-preview/": "previews", "/context-preview/": "context_previews",
-                          "/linear_512-preview/": "linear_512_previews"}
+                          "/linear_512-preview/": "linear_512_previews", "/flip_512-preview/": "flip_512_previews"}
         for prefix, folder in preview_routes.items():
             if not route.startswith(prefix):
                 continue
@@ -179,6 +188,7 @@ def main():
     parser.add_argument("--open", action="store_true", help="Open the studio in the default browser")
     parser.add_argument("--clothes-model", help="Local SegFormer checkpoint directory")
     parser.add_argument("--course-head", type=Path, help="Use a trained CCP head for uploads")
+    parser.add_argument("--flip", action="store_true", help="Average original and mirrored garment predictions")
     args = parser.parse_args()
     if args.course_head and not args.course_head.is_file():
         parser.error("Course head file not found")
@@ -194,6 +204,7 @@ def main():
             with build_opener(ProxyHandler({})).open(addr + "/api/status", timeout=2) as r:
                 status = json.load(r)
                 existing = (status.get("service") == "fashion-parsing-demo"
+                            and bool(status.get("flip")) == args.flip
                             and status.get("course_weight_sha256") == digest
                             and bool(status.get("course_head")) == bool(args.course_head))
         except Exception:
@@ -207,7 +218,7 @@ def main():
     with server, TemporaryDirectory(prefix="fashion-studio-") as temp:
         server.course_digest = digest
         server.local_hosts = {f"{host}:{server.server_port}" for host in ("127.0.0.1","localhost")}
-        server.studio = Studio(temp,args.clothes_model,args.course_head)
+        server.studio = Studio(temp,args.clothes_model,args.course_head,args.flip)
         print(addr,flush=True)
         if args.open:
             webbrowser.open(addr)

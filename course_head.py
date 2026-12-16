@@ -56,3 +56,23 @@ def load_course_head(path, device="cpu"):
         head = CourseHead()
     head.load_state_dict(state)
     return head.to(device).eval()
+
+def merge_horizontal_flip(original, mirrored):
+    """Align the flipped logits, including the parser's paired left/right IDs."""
+    aligned = mirrored.flip(-1)
+    order = list(range(len(MODEL_GROUPS)))
+    for left, right in ((9, 10), (12, 13), (14, 15)):
+        order[left], order[right] = right, left
+    return (original + aligned[:, order]) * 0.5
+
+
+def garment_scores(parser, head, pixels, flip=False):
+    logits = parser(pixel_values=pixels).logits
+    if head is not None:
+        logits = head(logits)
+    if flip:
+        mirrored = parser(pixel_values=pixels.flip(-1)).logits
+        if head is not None:
+            mirrored = head(mirrored)
+        logits = merge_horizontal_flip(logits, mirrored)
+    return logits

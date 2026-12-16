@@ -10,7 +10,7 @@ const labels = {
 };
 fetch("/api/status").then(r=>r.json()).then(s=>{
   if ("course_head" in s) $("training-link").hidden=false;
-  if (s.course_head) $("upload-hint").textContent="上传使用课程训练模型 · 最大 16 MB";
+  if (s.course_head) $("upload-hint").textContent=s.flip?"上传使用课程模型与镜像融合 · 最大 16 MB":"上传使用课程训练模型 · 最大 16 MB";
 }).catch(()=>{});
 const manualHelmetId=254;
 // Hand-traced visible boundary in the bundled 512 × 512 flight photograph.
@@ -106,7 +106,9 @@ async function select(item) {
   setResult(item,value);
   workshop.show(item,value);
   $("sample-title").textContent=item.title;
-  document.querySelector(".report-top .eyebrow").textContent=({ccp_course:"课程逐点模型",ccp_linear_512:"512 分辨率课程模型",ccp_context:"多尺度上下文模型",ccp_point_mlp:"逐点非线性模型"})[item.metrics.parsing_model]||"预训练模型";
+  const model=item.metrics.parsing_model||"pretrained";
+  const baseName=({ccp_course:"课程逐点模型",ccp_linear_512:"512 分辨率课程模型",ccp_context:"多尺度上下文模型",ccp_point_mlp:"逐点非线性模型"})[model.replace(/_flip$/,"")]||"预训练模型";
+  document.querySelector(".report-top .eyebrow").textContent=baseName+(model.endsWith("_flip")?" · 镜像融合":"");
   $("original").src=item.base+"input";
   $("view-original").href=item.base+"input";
   const url=new URL(location.href);
