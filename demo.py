@@ -11,6 +11,7 @@ from torchvision.models.detection import FasterRCNN_ResNet50_FPN_Weights, faster
 from torchvision.models.segmentation import DeepLabV3_ResNet50_Weights, deeplabv3_resnet50
 from transformers import SegformerForSemanticSegmentation, SegformerImageProcessor
 
+from course_head import COURSE_SIZE, CourseHead
 from scarf_review import ScarfReview, UNRESOLVED
 
 MODEL = "mattmdjaga/segformer_b2_clothes"
@@ -79,7 +80,7 @@ def comparison(original, baseline, overlay, present, names):
 
 
 class FashionDemo:
-    def __init__(self, device, local_model):
+    def __init__(self, device, local_model, course_weights=None):
         self.device = device
         self.scarf_review = ScarfReview(device)
         self.dw = FasterRCNN_ResNet50_FPN_Weights.COCO_V1
@@ -90,6 +91,10 @@ class FashionDemo:
         options = {} if local_model else {"revision": REVISION}
         self.processor = SegformerImageProcessor.from_pretrained(source, **options)
         self.parser = SegformerForSemanticSegmentation.from_pretrained(source, **options).to(device).eval()
+        self.course_head = None
+        if course_weights:
+            self.course_head = CourseHead().to(device).eval()
+            self.course_head.load_state_dict(torch.load(course_weights, map_location=device, weights_only=True))
         self.names = self.parser.config.id2label
 
     @torch.inference_mode()
@@ -109,8 +114,11 @@ class FashionDemo:
         base = self.segmenter(self.sw.transforms()(im).unsqueeze(0).to(self.device))["out"]
         base = F.interpolate(base, size=shape, mode="bilinear", align_corners=False).argmax(1)[0]
         person = (base == self.sw.meta["categories"].index("person")).cpu().numpy()
-        inp = self.processor(images=im, return_tensors="pt").to(self.device)
+        size = {"height": COURSE_SIZE, "width": COURSE_SIZE} if self.course_head is not None else self.processor.size
+        inp = self.processor(images=im, size=size, return_tensors="pt").to(self.device)
         logits = self.parser(**inp).logits
+        if self.course_head is not None:
+            logits = self.course_head(logits)
         labels = F.interpolate(logits, size=shape, mode="bilinear", align_corners=False).argmax(1)[0]
         labels = labels.cpu().numpy().astype("uint8")
         counts = np.bincount(labels.ravel(), minlength=len(self.names))
@@ -127,7 +135,7 @@ class FashionDemo:
                   "threshold":threshold, "boxes":boxes, "person_pixels":int(person.sum()),
                   "total_pixels":int(labels.size), "garment_pixels":int(sum(int(counts[k]) for k in present)),
                   "garment_categories":{self.names[k]:int(counts[k]) for k in present},
-                  "id2label":self.names}
+                  "id2label":self.names, "parsing_model":"ccp_course" if self.course_head is not None else "pretrained"}
         if counts[17]:
             try:
                 reviewed, details = self.scarf_review.apply(im, labels)
@@ -155,6 +163,7 @@ def main():
     parser.add_argument("--threshold",type=float,default=0.70)
     parser.add_argument("--device",choices=["cpu","cuda"],default="cpu")
     parser.add_argument("--clothes-model",help="Optional local checkpoint directory")
+    parser.add_argument("--course-head", type=Path, help="Trained CCP residual head")
     args = parser.parse_args()
     if not 0 <= args.threshold <= 1:
         parser.error("--threshold must be between 0 and 1")
@@ -167,7 +176,7 @@ def main():
     if len({p.stem.casefold() for p in files}) != len(files):
         parser.error("Use distinct image stems to keep outputs separate")
     torch.set_num_threads(min(4, torch.get_num_threads()))
-    demo = FashionDemo(args.device, args.clothes_model)
+    demo = FashionDemo(args.device, args.clothes_model, args.course_head)
     for path in files:
         demo.run(path, args.out, args.threshold)
 

@@ -1,0 +1,16 @@
+{
+  "source_revision": "fe34fb77721a9973fbae92c05f7f12b664d10110",
+  "collected": 2098,
+  "status": {
+    "kept": 2094,
+    "rejected": 2,
+    "duplicate": 2
+  },
+  "splits": {
+    "train": 800,
+    "validation": 100,
+    "test": 101,
+    "image_labels_only": 1093
+  },
+  "manifest_sha256": "5ac1b0f40ee6767d21952c914203c384a29469627e624a0b61b851e670195154"
+}

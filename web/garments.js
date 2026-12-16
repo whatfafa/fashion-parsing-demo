@@ -46,7 +46,7 @@ function correctionStore() {
   return editDatabase;
 }
 function correctionKey(item) {
-  return (item.fingerprint||item.id)+"/"+item.metrics.working_size.join("x");
+  return (item.fingerprint||item.id)+"/"+item.metrics.working_size.join("x")+(item.metrics.parsing_model==="ccp_course"?"/ccp-1":"");
 }
 async function readCorrection(item) {
   const db=await correctionStore();

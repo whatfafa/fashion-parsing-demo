@@ -8,6 +8,10 @@ const labels = {
   "Right-shoe":["右鞋","#81d53c"],"Bag":["包","#35c9f3"],"Scarf":["围巾","#af62ec"],
   "Helmet":["头盔","#ffbd36"]
 };
+fetch("/api/status").then(r=>r.json()).then(s=>{
+  if ("course_head" in s) $("training-link").hidden=false;
+  if (s.course_head) $("upload-hint").textContent="上传使用课程训练模型 · 最大 16 MB";
+}).catch(()=>{});
 const manualHelmetId=254;
 // Hand-traced visible boundary in the bundled 512 × 512 flight photograph.
 const flightHelmetOutline="M 278 512 C 273 485 273 465 277 443 C 282 413 295 388 314 372 C 324 358 344 349 362 347 C 381 340 399 342 415 345 C 451 352 477 374 488 404 C 494 421 496 439 497 454 L 501 455 L 502 460 L 499 463 Q 508 463 509 479 L 512 486 L 512 503 L 508 512 Z";
@@ -102,6 +106,7 @@ async function select(item) {
   setResult(item,value);
   workshop.show(item,value);
   $("sample-title").textContent=item.title;
+  document.querySelector(".report-top .eyebrow").textContent=item.metrics.parsing_model==="ccp_course"?"课程训练模型":"预训练模型";
   $("original").src=item.base+"input";
   $("view-original").href=item.base+"input";
   const url=new URL(location.href);

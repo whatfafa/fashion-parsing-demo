@@ -28,7 +28,8 @@ def describe(key, title, results):
 
 
 class Studio:
-    def __init__(self, temp, clothes_model):
+    def __init__(self, temp, clothes_model, course_weights):
+        self.course_weights = course_weights
         self.temp = Path(temp)
         self.clothes_model = clothes_model
         self.lock = threading.Lock()
@@ -44,7 +45,7 @@ class Studio:
             cached = all((cache / n).is_file() for n in
                          ("config.json", "preprocessor_config.json", "model.safetensors"))
             local = self.clothes_model or (str(cache) if cached else None)
-            self.model = FashionDemo("cpu", local)
+            self.model = FashionDemo("cpu", local, self.course_weights)
         directory = self.temp / key
         self.model.run(directory / "original.png", directory, 0.70)
         return describe(key, "上传图像", directory / "original")
@@ -85,10 +86,23 @@ class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         route = urlsplit(self.path).path
         if route == "/api/status":
-            return self.reply({"service": "fashion-parsing-demo"})
+            return self.reply({"service": "fashion-parsing-demo", "course_head": bool(self.server.studio.course_weights)})
+        if route in ("/training/metrics.json", "/training/cleaning.json"):
+            path = ROOT / route.lstrip("/")
+            return self.payload(path.read_bytes(), TYPES[".json"])
+        if route == "/api/test-previews":
+            folder = ROOT / "data" / "ccp" / "previews"
+            return self.reply([p.stem for p in sorted(folder.glob("[0-9][0-9][0-9][0-9].jpg"))])
+        if route.startswith("/test-preview/"):
+            name = route.removeprefix("/test-preview/")
+            if len(name) == 8 and name[:4].isdigit() and name.endswith(".jpg"):
+                path = ROOT / "data" / "ccp" / "previews" / name
+                if path.is_file():
+                    return self.payload(path.read_bytes(), TYPES[".jpg"])
+            return self.reply({"error": "样图不存在"}, 404)
         if route == "/api/examples":
             return self.reply([describe(k, v, ROOT / "results" / k) for k, v in EXAMPLES.items()])
-        files = {"/":"index.html", "/app.css":"app.css", "/app.js":"app.js",
+        files = {"/":"index.html", "/training":"training.html", "/app.css":"app.css", "/app.js":"app.js",
                  "/garments.js":"garments.js", "/workshop.js":"workshop.js"}
         if route in files:
             p = ROOT / "web" / files[route]
@@ -146,14 +160,18 @@ def main():
     parser.add_argument("--port", type=int, default=8650)
     parser.add_argument("--open", action="store_true", help="Open the studio in the default browser")
     parser.add_argument("--clothes-model", help="Local SegFormer checkpoint directory")
+    parser.add_argument("--course-head", type=Path, help="Use a trained CCP head for uploads")
     args = parser.parse_args()
+    if args.course_head and not args.course_head.is_file():
+        parser.error("Course head file not found")
     addr = f"http://127.0.0.1:{args.port}"
     try:
         server = LocalServer(("127.0.0.1",args.port), Page)
     except OSError as error:
         try:
             with build_opener(ProxyHandler({})).open(addr + "/api/status", timeout=2) as r:
-                existing = json.load(r).get("service") == "fashion-parsing-demo"
+                status = json.load(r)
+                existing = status.get("service") == "fashion-parsing-demo" and bool(status.get("course_head")) == bool(args.course_head)
         except Exception:
             existing = False
         if not existing:
@@ -164,7 +182,7 @@ def main():
         return
     with server, TemporaryDirectory(prefix="fashion-studio-") as temp:
         server.local_hosts = {f"{host}:{server.server_port}" for host in ("127.0.0.1","localhost")}
-        server.studio = Studio(temp,args.clothes_model)
+        server.studio = Studio(temp,args.clothes_model,args.course_head)
         print(addr,flush=True)
         if args.open:
             webbrowser.open(addr)
