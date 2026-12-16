@@ -11,7 +11,7 @@ from torchvision.models.detection import FasterRCNN_ResNet50_FPN_Weights, faster
 from torchvision.models.segmentation import DeepLabV3_ResNet50_Weights, deeplabv3_resnet50
 from transformers import SegformerForSemanticSegmentation, SegformerImageProcessor
 
-from course_head import COURSE_SIZE, CourseHead
+from course_head import COURSE_SIZE, ContextHead, load_course_head
 from scarf_review import ScarfReview, UNRESOLVED
 
 MODEL = "mattmdjaga/segformer_b2_clothes"
@@ -93,8 +93,14 @@ class FashionDemo:
         self.parser = SegformerForSemanticSegmentation.from_pretrained(source, **options).to(device).eval()
         self.course_head = None
         if course_weights:
-            self.course_head = CourseHead().to(device).eval()
-            self.course_head.load_state_dict(torch.load(course_weights, map_location=device, weights_only=True))
+            self.course_head = load_course_head(course_weights, device)
+        self.parsing_model = "pretrained"
+        if self.course_head is not None:
+            self.parsing_model = "ccp_course"
+            if self.course_head.input_size != COURSE_SIZE:
+                self.parsing_model = f"ccp_linear_{self.course_head.input_size}"
+            if isinstance(self.course_head, ContextHead):
+                self.parsing_model = "ccp_context" if self.course_head.use_context else "ccp_point_mlp"
         self.names = self.parser.config.id2label
 
     @torch.inference_mode()
@@ -114,7 +120,7 @@ class FashionDemo:
         base = self.segmenter(self.sw.transforms()(im).unsqueeze(0).to(self.device))["out"]
         base = F.interpolate(base, size=shape, mode="bilinear", align_corners=False).argmax(1)[0]
         person = (base == self.sw.meta["categories"].index("person")).cpu().numpy()
-        size = {"height": COURSE_SIZE, "width": COURSE_SIZE} if self.course_head is not None else self.processor.size
+        size = {"height": self.course_head.input_size, "width": self.course_head.input_size} if self.course_head is not None else self.processor.size
         inp = self.processor(images=im, size=size, return_tensors="pt").to(self.device)
         logits = self.parser(**inp).logits
         if self.course_head is not None:
@@ -135,7 +141,7 @@ class FashionDemo:
                   "threshold":threshold, "boxes":boxes, "person_pixels":int(person.sum()),
                   "total_pixels":int(labels.size), "garment_pixels":int(sum(int(counts[k]) for k in present)),
                   "garment_categories":{self.names[k]:int(counts[k]) for k in present},
-                  "id2label":self.names, "parsing_model":"ccp_course" if self.course_head is not None else "pretrained"}
+                  "id2label":self.names, "parsing_model":self.parsing_model}
         if counts[17]:
             try:
                 reviewed, details = self.scarf_review.apply(im, labels)

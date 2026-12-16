@@ -1,5 +1,6 @@
 """Local browser interface. Run python gui.py --open from any directory."""
 import argparse
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -86,17 +87,34 @@ class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         route = urlsplit(self.path).path
         if route == "/api/status":
-            return self.reply({"service": "fashion-parsing-demo", "course_head": bool(self.server.studio.course_weights)})
+            return self.reply({"service": "fashion-parsing-demo", "course_head": bool(self.server.studio.course_weights),
+                              "course_weight_sha256": self.server.course_digest})
+        if route == "/api/experiments":
+            runs = {}
+            for kind in ("context", "point_mlp", "linear_512"):
+                path = ROOT / "training" / kind / "metrics.json"
+                if path.is_file():
+                    report = json.loads(path.read_text(encoding="utf8"))
+                    folder = ROOT / "data" / "ccp" / (kind + "_previews")
+                    report["preview_ids"] = [p.stem for p in sorted(folder.glob("[0-9][0-9][0-9][0-9].jpg"))]
+                    changes = folder / "changes.json"
+                    report["preview_changes"] = json.loads(changes.read_text()) if changes.is_file() else {}
+                    runs[kind] = report
+            return self.reply(runs)
         if route in ("/training/metrics.json", "/training/cleaning.json"):
             path = ROOT / route.lstrip("/")
             return self.payload(path.read_bytes(), TYPES[".json"])
         if route == "/api/test-previews":
             folder = ROOT / "data" / "ccp" / "previews"
             return self.reply([p.stem for p in sorted(folder.glob("[0-9][0-9][0-9][0-9].jpg"))])
-        if route.startswith("/test-preview/"):
-            name = route.removeprefix("/test-preview/")
+        preview_routes = {"/test-preview/": "previews", "/context-preview/": "context_previews",
+                          "/linear_512-preview/": "linear_512_previews"}
+        for prefix, folder in preview_routes.items():
+            if not route.startswith(prefix):
+                continue
+            name = route[len(prefix):]
             if len(name) == 8 and name[:4].isdigit() and name.endswith(".jpg"):
-                path = ROOT / "data" / "ccp" / "previews" / name
+                path = ROOT / "data" / "ccp" / folder / name
                 if path.is_file():
                     return self.payload(path.read_bytes(), TYPES[".jpg"])
             return self.reply({"error": "样图不存在"}, 404)
@@ -164,6 +182,10 @@ def main():
     args = parser.parse_args()
     if args.course_head and not args.course_head.is_file():
         parser.error("Course head file not found")
+    digest = None
+    if args.course_head:
+        with args.course_head.open("rb") as weights:
+            digest = hashlib.file_digest(weights, "sha256").hexdigest()
     addr = f"http://127.0.0.1:{args.port}"
     try:
         server = LocalServer(("127.0.0.1",args.port), Page)
@@ -171,7 +193,9 @@ def main():
         try:
             with build_opener(ProxyHandler({})).open(addr + "/api/status", timeout=2) as r:
                 status = json.load(r)
-                existing = status.get("service") == "fashion-parsing-demo" and bool(status.get("course_head")) == bool(args.course_head)
+                existing = (status.get("service") == "fashion-parsing-demo"
+                            and status.get("course_weight_sha256") == digest
+                            and bool(status.get("course_head")) == bool(args.course_head))
         except Exception:
             existing = False
         if not existing:
@@ -181,6 +205,7 @@ def main():
         print(addr)
         return
     with server, TemporaryDirectory(prefix="fashion-studio-") as temp:
+        server.course_digest = digest
         server.local_hosts = {f"{host}:{server.server_port}" for host in ("127.0.0.1","localhost")}
         server.studio = Studio(temp,args.clothes_model,args.course_head)
         print(addr,flush=True)

@@ -106,7 +106,7 @@ async function select(item) {
   setResult(item,value);
   workshop.show(item,value);
   $("sample-title").textContent=item.title;
-  document.querySelector(".report-top .eyebrow").textContent=item.metrics.parsing_model==="ccp_course"?"课程训练模型":"预训练模型";
+  document.querySelector(".report-top .eyebrow").textContent=({ccp_course:"课程逐点模型",ccp_linear_512:"512 分辨率课程模型",ccp_context:"多尺度上下文模型",ccp_point_mlp:"逐点非线性模型"})[item.metrics.parsing_model]||"预训练模型";
   $("original").src=item.base+"input";
   $("view-original").href=item.base+"input";
   const url=new URL(location.href);

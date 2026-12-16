@@ -13,7 +13,7 @@ from huggingface_hub import snapshot_download
 
 from collect_ccp import DEFAULT_ROOT
 from clean_ccp import GROUPS
-from course_head import COURSE_SIZE, CourseHead
+from course_head import COURSE_SIZE, CourseHead, ContextHead, load_course_head
 from demo import MODEL, REVISION
 
 OUT = Path(__file__).resolve().parent / "training"
@@ -24,8 +24,8 @@ def dump(path, value):
 
 
 @torch.no_grad()
-def features(root, rows, digest):
-    cache = root / f"logits-{REVISION[:8]}-{digest[:12]}-{COURSE_SIZE}.pt"
+def features(root, rows, digest, size=COURSE_SIZE):
+    cache = root / f"logits-{REVISION[:8]}-{digest[:12]}-{size}.pt"
     if cache.exists():
         return torch.load(cache, weights_only=True)
     try:
@@ -40,7 +40,7 @@ def features(root, rows, digest):
         for row in rows[start:start+4]:
             with Image.open(root / row["image"]) as image:
                 images.append(image.convert("RGB"))
-        batch = processor(images=images, size={"height":COURSE_SIZE,"width":COURSE_SIZE},
+        batch = processor(images=images, size={"height":size,"width":size},
                           return_tensors="pt")
         batches.append(model(**batch).logits.half())
         if start % 100 == 0:
@@ -75,14 +75,15 @@ def evaluate(head, x, y, indices):
     return scores(matrix.reshape(11,11))
 
 
-def train(root, out, epochs):
+def train(root, out, epochs, kind="linear", size=COURSE_SIZE):
     torch.manual_seed(20261216)
     torch.set_num_threads(min(4,torch.get_num_threads()))
     out.mkdir(exist_ok=True,parents=True)
     manifest = root / "manifest.jsonl"
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
     rows = [r for line in manifest.read_text().splitlines() if "mask" in (r:=json.loads(line))]
-    x = features(root,rows,digest)
+    x = features(root,rows,digest,size)
+    # Keep the evaluation grid fixed across input resolutions.
     targets = []
     for row in rows:
         with Image.open(root/row["mask"]) as mask:
@@ -91,7 +92,7 @@ def train(root, out, epochs):
     small = F.interpolate(y[:,None].float(),size=x.shape[-2:],mode="nearest-exact")[:,0].long()
     splits = {key:torch.tensor([i for i,row in enumerate(rows) if row["split"]==key])
               for key in ("train","validation","test")}
-    head = CourseHead()
+    head = CourseHead() if kind == "linear" else ContextHead(use_context=kind == "context")
     optim = torch.optim.AdamW(head.parameters(),lr=0.002,weight_decay=0.01)
     freq = torch.bincount(small[splits["train"]].flatten(),minlength=256)[:11].float()
     weights = (freq.max()/freq.clamp_min(1)).pow(0.25).clamp(max=5)
@@ -115,10 +116,13 @@ def train(root, out, epochs):
         print(entry,flush=True)
         if val["miou"] > best:
             best, best_epoch = val["miou"],epoch
-            torch.save(head.state_dict(),out/"course_head.pt")
-    head.load_state_dict(torch.load(out/"course_head.pt",weights_only=True))
-    report = {"base_model":MODEL,"base_revision":REVISION,"seed":20261216,
-              "size":COURSE_SIZE,"manifest_sha256":digest,"best_epoch":best_epoch,
+            state = head.state_dict()
+            if kind != "linear" or size != COURSE_SIZE:
+                state = {"model_type": kind, "input_size": size, "state_dict": state}
+            torch.save(state,out/"course_head.pt")
+    head = load_course_head(out/"course_head.pt")
+    report = {"model_type":kind,"base_model":MODEL,"base_revision":REVISION,"seed":20261216,
+              "size":size,"evaluation_size":COURSE_SIZE,"manifest_sha256":digest,"best_epoch":best_epoch,
               "num_trainable":sum(p.numel() for p in head.parameters()),
               "split_sizes":{k:len(v) for k,v in splits.items()},"history":history,
               "baseline_test":evaluate(CourseHead(),x,y,splits["test"]),
@@ -130,9 +134,13 @@ def train(root, out, epochs):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root",type=Path,default=DEFAULT_ROOT)
-    ap.add_argument("--out",type=Path,default=OUT)
+    ap.add_argument("--out",type=Path)
+    ap.add_argument("--head",choices=("linear","point_mlp","context"),default="linear")
     ap.add_argument("--epochs",type=int,default=8)
+    ap.add_argument("--size",type=int,choices=(256,512),default=COURSE_SIZE)
     args = ap.parse_args()
     if args.epochs < 1:
         ap.error("epochs must be positive")
-    train(args.root,args.out,args.epochs)
+    run_name = args.head if args.size == COURSE_SIZE else f"{args.head}_{args.size}"
+    out = args.out or (OUT if run_name == "linear" else OUT / run_name)
+    train(args.root,out,args.epochs,args.head,args.size)
